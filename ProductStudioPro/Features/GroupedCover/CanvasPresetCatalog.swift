@@ -1,8 +1,9 @@
 import SwiftUI
+import UIKit
 
 struct CanvasPreset: Identifiable, Hashable {
     var id: String { "\(width)x\(height)-\(label)" }
-    /// Realistic / marketplace-oriented name shown first in menus.
+    /// Platform-neutral purpose label shown first in menus.
     let label: String
     /// Technical aspect ratio (kept for clarity alongside px).
     let technicalLabel: String
@@ -15,16 +16,26 @@ struct CanvasPreset: Identifiable, Hashable {
 
 enum CanvasPresetCatalog {
     /// Lowered from 3200 as part of the fast+good / lower-memory-pressure profile — the largest
-    /// marketplace preset kept is Shopify's 2048×2048.
+    /// square preset kept is 2048×2048.
     static let dimensionBounds: ClosedRange<Int> = 300...2048
+
+    /// Semantic grouping for canvas-size pickers (Square / Landscape / Portrait / Other).
+    enum PresetGroup: String, CaseIterable, Identifiable {
+        case square = "Square"
+        case landscape = "Landscape"
+        case portrait = "Portrait"
+        case other = "Other"
+
+        var id: String { rawValue }
+    }
 
     static let all: [CanvasPreset] = [
         CanvasPreset(label: "Catalog square", technicalLabel: "1:1", width: 1200, height: 1200),
         CanvasPreset(label: "Catalog square HD", technicalLabel: "1:1", width: 1600, height: 1600),
-        CanvasPreset(label: "Amazon square", technicalLabel: "1:1", width: 2000, height: 2000),
-        CanvasPreset(label: "Shopify square", technicalLabel: "1:1", width: 2048, height: 2048),
-        CanvasPreset(label: "Instagram story", technicalLabel: "9:16", width: 1080, height: 1920),
-        CanvasPreset(label: "YouTube / hero banner", technicalLabel: "16:9", width: 1920, height: 1080),
+        CanvasPreset(label: "Large square", technicalLabel: "1:1", width: 2000, height: 2000),
+        CanvasPreset(label: "Max square", technicalLabel: "1:1", width: 2048, height: 2048),
+        CanvasPreset(label: "Tall story", technicalLabel: "9:16", width: 1080, height: 1920),
+        CanvasPreset(label: "Wide hero", technicalLabel: "16:9", width: 1920, height: 1080),
         CanvasPreset(label: "Wide product banner", technicalLabel: "16:9", width: 1600, height: 900),
         CanvasPreset(label: "Cinema panoramic", technicalLabel: "1.85:1", width: 1998, height: 1080),
         CanvasPreset(label: "Print 5×4", technicalLabel: "5:4", width: 1500, height: 1200),
@@ -34,8 +45,43 @@ enum CanvasPresetCatalog {
         CanvasPreset(label: "Landscape 5×3", technicalLabel: "5:3", width: 1500, height: 900),
         CanvasPreset(label: "Poster portrait", technicalLabel: "2:3", width: 1200, height: 1800),
         CanvasPreset(label: "Poster landscape", technicalLabel: "3:2", width: 1800, height: 1200),
-        CanvasPreset(label: "Social link cover", technicalLabel: "1.91:1", width: 1200, height: 628),
+        CanvasPreset(label: "Link cover", technicalLabel: "1.91:1", width: 1200, height: 628),
     ]
+
+    static func group(for preset: CanvasPreset) -> PresetGroup {
+        if preset.width == preset.height { return .square }
+        if preset.height > preset.width { return .portrait }
+        if Double(preset.width) / Double(max(1, preset.height)) >= 1.5 { return .landscape }
+        return .other
+    }
+
+    static func presets(in group: PresetGroup) -> [CanvasPreset] {
+        all.filter { self.group(for: $0) == group }
+    }
+
+    /// Nested UIMenu children for UIKit canvas pickers.
+    static func groupedUIMenuChildren(
+        currentWidth: Int,
+        currentHeight: Int,
+        handler: @escaping (_ width: Int, _ height: Int) -> Void
+    ) -> [UIMenuElement] {
+        var children: [UIMenuElement] = []
+        for group in PresetGroup.allCases {
+            let presets = presets(in: group)
+            guard !presets.isEmpty else { continue }
+            let actions: [UIAction] = presets.map { preset in
+                UIAction(
+                    title: preset.menuTitle,
+                    subtitle: preset.menuSubtitle,
+                    state: (preset.width == currentWidth && preset.height == currentHeight) ? .on : .off
+                ) { _ in
+                    handler(preset.width, preset.height)
+                }
+            }
+            children.append(UIMenu(title: group.rawValue.uppercased(), options: .displayInline, children: actions))
+        }
+        return children
+    }
 
     /// Clamps into `dimensionBounds` while preserving aspect ratio (independent edge clamps distort presets like 21:9).
     static func clampDimensions(width: Int, height: Int) -> (width: Int, height: Int) {
@@ -82,15 +128,20 @@ enum CanvasPresetCatalog {
             items.append(.action("original-aspect", "Original aspect", subtitle: "from import"))
             items.append(.divider("original-divider"))
         }
-        for preset in all {
-            items.append(
-                .action(
-                    preset.id,
-                    preset.menuTitle,
-                    subtitle: preset.menuSubtitle,
-                    isSelected: preset.width == currentWidth && preset.height == currentHeight
+        for group in PresetGroup.allCases {
+            let presets = presets(in: group)
+            guard !presets.isEmpty else { continue }
+            items.append(.header(group.rawValue.uppercased()))
+            for preset in presets {
+                items.append(
+                    .action(
+                        preset.id,
+                        preset.menuTitle,
+                        subtitle: preset.menuSubtitle,
+                        isSelected: preset.width == currentWidth && preset.height == currentHeight
+                    )
                 )
-            )
+            }
         }
         items.append(.divider("custom-divider"))
         items.append(.action("custom-size", "Custom Size…", systemImage: "slider.horizontal.below.rectangle"))

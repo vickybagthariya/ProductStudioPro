@@ -2,6 +2,11 @@ import SwiftUI
 
 struct SettingsView: View {
     @EnvironmentObject private var session: CaptureSessionStore
+    @State private var showExportCustomSizeSheet = false
+    #if DEBUG
+    @State private var showCaptureQualityCompare = false
+    @State private var showCameraFoundationLab = false
+    #endif
 
     var body: some View {
         AppScreenScaffold(
@@ -147,21 +152,70 @@ struct SettingsView: View {
                 DSHelperText("Off (recommended): keep your last background when the app reopens. On: every cold launch starts from white.")
             }
 
-            // 6. Export & canvas
-            DSSectionCard(title: "Export & Canvas", icon: "square.and.arrow.down.fill") {
-                Picker("Export profile", selection: Binding(
-                    get: { session.exportChannelProfile },
-                    set: { session.applyExportChannelProfile($0) }
-                )) {
-                    ForEach(ExportChannelProfile.allCases) { profile in
-                        Text(profile.displayName).tag(profile)
+            // 6. Export defaults + canvas
+            DSSectionCard(title: "Export Defaults", icon: "square.and.arrow.up.fill") {
+                VStack(alignment: .leading, spacing: DS.Space.stack) {
+                    Text("Resolution")
+                        .font(DS.TypeScale.caption.weight(.semibold))
+                        .foregroundStyle(DS.ColorToken.secondaryLabel)
+                        .textCase(.uppercase)
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                        ForEach(ExportResolutionPreset.allCases.filter { $0 != .custom }) { preset in
+                            DSSegmentedChip(
+                                title: preset.displayName,
+                                isSelected: session.exportDefaults.resolutionPreset == preset
+                            ) {
+                                session.exportDefaults.resolutionPreset = preset
+                            }
+                        }
+                    }
+                    Text(session.exportDefaults.resolutionPreset.displayName)
+                        .font(DS.TypeScale.body.weight(.semibold))
+                    if let edge = session.exportDefaults.resolutionPreset.squareLongEdge {
+                        Text("\(edge) × \(edge)")
+                            .font(DS.TypeScale.caption)
+                            .foregroundStyle(DS.ColorToken.secondaryLabel)
                     }
                 }
-                .tint(DS.ColorToken.accent)
-                DSHelperText(session.exportChannelProfile.settingsGuidanceText)
 
                 DSDivider()
 
+                VStack(alignment: .leading, spacing: DS.Space.stack) {
+                    Text("Quality")
+                        .font(DS.TypeScale.caption.weight(.semibold))
+                        .foregroundStyle(DS.ColorToken.secondaryLabel)
+                        .textCase(.uppercase)
+                    HStack(spacing: 8) {
+                        ForEach(ExportQualityPreset.allCases) { preset in
+                            DSSegmentedChip(
+                                title: preset.displayName,
+                                isSelected: session.exportDefaults.qualityPreset == preset
+                            ) {
+                                session.exportDefaults.qualityPreset = preset
+                            }
+                        }
+                    }
+                    Text("\(session.exportDefaults.qualityPreset.displayName) · \(session.exportDefaults.qualityPreset.qualityLabel)")
+                        .font(DS.TypeScale.caption)
+                        .foregroundStyle(DS.ColorToken.secondaryLabel)
+                }
+
+                Button {
+                    showExportCustomSizeSheet = true
+                } label: {
+                    Label("More Sizes / Custom", systemImage: "slider.horizontal.3")
+                        .font(DS.TypeScale.caption.weight(.semibold))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(DS.ColorToken.accent)
+
+                DSHelperText("Export defaults apply to new exports and Queue metadata. Preview canvas stays lightweight (~1200). You can override resolution and quality per export.")
+            }
+            .sheet(isPresented: $showExportCustomSizeSheet) {
+                ExportCustomSizeSheet(configuration: $session.exportDefaults)
+            }
+
+            DSSectionCard(title: "Canvas", icon: "aspectratio") {
                 DSDropdownActionMenu(
                     label: {
                         Label("Canvas presets", systemImage: "aspectratio")
@@ -174,7 +228,6 @@ struct SettingsView: View {
                     prefersFullWidth: true
                 ) { item in
                     if let preset = CanvasPresetCatalog.all.first(where: { $0.id == item.id }) {
-                        session.markExportChannelProfileCustom()
                         let clamped = CanvasPresetCatalog.clampDimensions(width: preset.width, height: preset.height)
                         session.outputCanvasWidth = clamped.width
                         session.outputCanvasHeight = clamped.height
@@ -186,10 +239,7 @@ struct SettingsView: View {
                         "Width \(session.outputCanvasWidth)",
                         value: Binding(
                             get: { session.outputCanvasWidth },
-                            set: {
-                                session.markExportChannelProfileCustom()
-                                session.outputCanvasWidth = $0
-                            }
+                            set: { session.outputCanvasWidth = $0 }
                         ),
                         in: CanvasPresetCatalog.dimensionBounds,
                         step: 100
@@ -198,10 +248,7 @@ struct SettingsView: View {
                         "Height \(session.outputCanvasHeight)",
                         value: Binding(
                             get: { session.outputCanvasHeight },
-                            set: {
-                                session.markExportChannelProfileCustom()
-                                session.outputCanvasHeight = $0
-                            }
+                            set: { session.outputCanvasHeight = $0 }
                         ),
                         in: CanvasPresetCatalog.dimensionBounds,
                         step: 100
@@ -222,10 +269,7 @@ struct SettingsView: View {
                     Slider(
                         value: Binding(
                             get: { session.outputFillRatio },
-                            set: {
-                                session.markExportChannelProfileCustom()
-                                session.outputFillRatio = $0
-                            }
+                            set: { session.outputFillRatio = $0 }
                         ),
                         in: 0.80...1.0,
                         step: 0.01
@@ -233,50 +277,11 @@ struct SettingsView: View {
                     .tint(DS.ColorToken.accent)
                 }
 
-                DSHelperText("Recommended: auto background removal on, 1200 × 1200 (or your channel’s aspect), ~95% fill for catalog-ready shots. Raise fill up to 100% for tighter framing (may crop soft shadows slightly).")
+                DSHelperText("Canvas controls preview composition and subject fill — not final export resolution. Recommended: ~1200 × 1200, ~95% fill.")
             }
 
-            // 7. Compression / Sharing
-            DSSectionCard(title: "Compression / Sharing", icon: "square.and.arrow.up.fill") {
-                Toggle("Compress Before Sharing", isOn: Binding(
-                    get: { session.compressBeforeShare },
-                    set: {
-                        session.markExportChannelProfileCustom()
-                        session.compressBeforeShare = $0
-                    }
-                ))
-                .tint(DS.ColorToken.accent)
-                DSDivider()
-
-                VStack(alignment: .leading, spacing: DS.Space.stack - 2) {
-                    HStack {
-                        Text("JPG Quality")
-                            .font(DS.TypeScale.body)
-                            .foregroundStyle(session.compressBeforeShare ? DS.ColorToken.label : DS.ColorToken.tertiaryLabel)
-                        Spacer()
-                        Text(session.compressBeforeShare ? "\(Int(session.jpegQuality * 100))%" : "100%")
-                            .font(DS.TypeScale.caption)
-                            .foregroundStyle(DS.ColorToken.secondaryLabel)
-                    }
-                    Slider(
-                        value: Binding(
-                            get: { session.jpegQuality },
-                            set: {
-                                session.markExportChannelProfileCustom()
-                                session.jpegQuality = $0
-                            }
-                        ),
-                        in: 0.85...1.00,
-                        step: 0.01
-                    )
-                    .tint(DS.ColorToken.accent)
-                    .disabled(!session.compressBeforeShare)
-                    .opacity(session.compressBeforeShare ? 1 : DS.Motion.disabledOpacity)
-                }
-
-                DSHelperText("Channel profiles set ~86–90%. Raise toward 98% for sharper labels (larger files). When Compress is off, exports use maximum quality. Applies to JPG and ZIP (JPG + CSV) so Mail attachments stay predictable.")
-                DSDivider()
-                DSHelperText("From Queue, share ZIP (JPG + CSV), JPG, PNG cutouts, or CSV only via the iOS share sheet (Mail, Messages, AirDrop, Files). ZIP is best for 2+ items; JPG for a quick single share.")
+            DSSectionCard(title: "Sharing", icon: "square.and.arrow.up.on.square") {
+                DSHelperText("From Queue, choose resolution and quality, then share ZIP (JPG + CSV), JPG, PNG cutouts, or CSV only via the iOS share sheet.")
             }
 
             // 8. Branding
@@ -310,7 +315,46 @@ struct SettingsView: View {
             DSSectionCard(title: "Sessions", icon: "folder") {
                 DSHelperText("Queues are per named session (soft limit \(CaptureSessionStore.CatalogSessionLimits.softQueueCap) photos each). Capture and imports go into the active session. Manage sessions from Home or the folder control in Queue.")
             }
+
+            #if DEBUG
+            debugCalibrationSection
+            debugCameraFoundationSection
+            #endif
         }
         .navigationBarHidden(true)
     }
+
+    #if DEBUG
+    private var debugCalibrationSection: some View {
+        DSSectionCard(title: "DEBUG — Capture Sharpness", icon: "scope") {
+            DSHelperText("DEBUG calibration. Mark Sharp/Soft and compare against the production classifier. Tester labels never change Queue status.")
+            Button {
+                showCaptureQualityCompare = true
+            } label: {
+                Label("Capture Quality Compare", systemImage: "square.split.2x1")
+            }
+            .buttonStyle(SecondaryButtonStyle())
+            .frame(maxWidth: .infinity)
+        }
+        .sheet(isPresented: $showCaptureQualityCompare) {
+            CaptureQualityCompareView()
+        }
+    }
+
+    private var debugCameraFoundationSection: some View {
+        DSSectionCard(title: "DEBUG — Product Camera Foundation Lab", icon: "camera.aperture") {
+            DSHelperText("Gate 3A adaptive focus-bracket diagnostics. Does not replace the production system camera. Close waits for session stop.")
+            Button {
+                showCameraFoundationLab = true
+            } label: {
+                Label("Open Camera Foundation Lab", systemImage: "camera.viewfinder")
+            }
+            .buttonStyle(SecondaryButtonStyle())
+            .frame(maxWidth: .infinity)
+        }
+        .fullScreenCover(isPresented: $showCameraFoundationLab) {
+            ProductCameraFoundationLabView()
+        }
+    }
+    #endif
 }

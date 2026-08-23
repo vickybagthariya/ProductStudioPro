@@ -130,10 +130,24 @@ enum ProductCompositeRenderer {
         flipHorizontal: Bool,
         flipVertical: Bool,
         studioShadow: SoftSyntheticShadowSettings = .studioDefault,
-        maxBackgroundLongEdge: CGFloat? = nil
+        maxBackgroundLongEdge: CGFloat? = nil,
+        skipFringeScrub: Bool = false,
+        skipSubjectDraw: Bool = false
     ) -> UIImage {
-        // Always despill soft-matte fringe once so Format/reset/Apply never paint white edge stains.
-        let cleanedCutout = ImageProcessor.scrubCutoutMatteFringe(cutout)
+        #if DEBUG
+        CompositePerf.logAlloc("COMPOSITE_INPUT", cutout)
+        #endif
+        let cleanedCutout: UIImage = {
+            guard !skipFringeScrub else { return cutout }
+            #if DEBUG
+            CompositePerf.mark("SUBJECT_PREP")
+            #endif
+            let cleaned = ImageProcessor.scrubCutoutMatteFringe(cutout)
+            #if DEBUG
+            CompositePerf.logAlloc("FRINGE_SCRUBBED", cleaned)
+            #endif
+            return cleaned
+        }()
         let canvas = CGSize(width: canvasWidth, height: canvasHeight)
         let fillSpec = backgroundFillSpec ?? BackgroundFillSpec.fromLegacy(style: backgroundStyle, hexes: gradientColorHexes)
 
@@ -141,7 +155,10 @@ enum ProductCompositeRenderer {
         format.scale = 1
         format.opaque = false
         let renderer = UIGraphicsImageRenderer(size: canvas, format: format)
-        return renderer.image { rendererContext in
+        #if DEBUG
+        CompositePerf.mark("CANVAS_ALLOC", extra: "canvas=\(canvasWidth)×\(canvasHeight)")
+        #endif
+        let image = renderer.image { rendererContext in
             let ctx = rendererContext.cgContext
             ctx.interpolationQuality = .high
             ctx.setShouldAntialias(true)
@@ -149,6 +166,9 @@ enum ProductCompositeRenderer {
             let canvasRect = CGRect(origin: .zero, size: canvas)
 
             if fillSpec.fillKind == .image, let selection = fillSpec.imageSelection {
+                #if DEBUG
+                CompositePerf.mark("BACKGROUND_CREATE")
+                #endif
                 ImageBackgroundRenderer.draw(
                     in: canvasRect,
                     context: ctx,
@@ -163,6 +183,7 @@ enum ProductCompositeRenderer {
                     background: definition,
                     selection: selection
                 )
+                guard !skipSubjectDraw else { return }
                 if selection.reflectionOpacity > 0.01 {
                     drawReflection(
                         cleanedCutout,
@@ -174,9 +195,18 @@ enum ProductCompositeRenderer {
                         context: ctx
                     )
                 }
+                #if DEBUG
+                CompositePerf.mark("SHADOW")
+                #endif
                 ContactShadowRenderer.draw(below: productRect, strength: selection.shadow, in: ctx)
+                #if DEBUG
+                CompositePerf.mark("CANVAS_DRAW")
+                #endif
                 drawProduct(cleanedCutout, in: productRect, rotationDegrees: subjectRotationDegrees, flipH: flipHorizontal, flipV: flipVertical, context: ctx)
             } else {
+                #if DEBUG
+                CompositePerf.mark("BACKGROUND_CREATE")
+                #endif
                 BackgroundFillRenderer.draw(in: canvasRect, context: ctx, primary: backgroundColor, secondary: secondaryBackgroundColor, spec: fillSpec)
                 let fitW = CGFloat(canvasWidth) * CGFloat(max(0.30, min(fillRatio, 1.0)))
                 let fitH = CGFloat(canvasHeight) * CGFloat(max(0.30, min(fillRatio, 1.0)))
@@ -193,6 +223,10 @@ enum ProductCompositeRenderer {
                 if BackgroundFillRenderer.needsShelfPlinth(fillSpec) {
                     ImageProcessor.drawShelfPlinthPublic(in: canvasRect, productRect: rect, context: ctx, primary: backgroundColor, secondary: secondaryBackgroundColor)
                 }
+                guard !skipSubjectDraw else { return }
+                #if DEBUG
+                CompositePerf.mark("SHADOW")
+                #endif
                 SoftSyntheticShadowEngine.draw(
                     in: ctx,
                     cutout: cleanedCutout,
@@ -203,9 +237,17 @@ enum ProductCompositeRenderer {
                     flipVertical: flipVertical,
                     settings: studioShadow
                 )
+                #if DEBUG
+                CompositePerf.mark("CANVAS_DRAW")
+                #endif
                 drawProduct(cleanedCutout, in: rect, rotationDegrees: subjectRotationDegrees, flipH: flipHorizontal, flipV: flipVertical, context: ctx)
             }
         }
+        #if DEBUG
+        CompositePerf.mark("UIIMAGE_MATERIALIZE")
+        CompositePerf.logAlloc("EXPORT_CANVAS", image)
+        #endif
+        return image
     }
 
     static func productDrawRect(

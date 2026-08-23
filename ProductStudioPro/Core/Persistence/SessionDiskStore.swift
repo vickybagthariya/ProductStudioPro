@@ -12,7 +12,8 @@ struct NamedCatalogSession: Codable, Identifiable, Equatable, Hashable {
 /// Persists queue originals + metadata so a session survives app restarts.
 /// Disk layout:
 /// `{AppSupport}/ProductStudioSessions/index.json`
-/// `{AppSupport}/ProductStudioSessions/{sessionUUID}/manifest.json` + `orig_*.png` / `proc_*.jpg`
+/// `{AppSupport}/ProductStudioSessions/{sessionUUID}/manifest.json`
+/// + `orig_*.png` / `proc_*.jpg` / optional `source_*.jpg` (full-resolution capture/import master)
 enum SessionDiskStore {
     /// Optional UI hook for persistence failures (wired by `AppOperationalAlerts`).
     static var onOperationalFailure: ((String) -> Void)?
@@ -47,6 +48,47 @@ enum SessionDiskStore {
     private static var latestSaveGeneration: UInt64 = 0
     private static let generationLock = NSLock()
     private static let sessionLock = NSLock()
+
+    // MARK: - Processed preview dirty tracking (skip unchanged proc_*.jpg rewrites)
+
+    private static let processedDirtyLock = NSLock()
+    private static var dirtyProcessedProductIDs: Set<UUID> = []
+
+    /// Marks a product whose in-memory processed preview differs from the last persisted proc file.
+    static func markProcessedImageDirty(_ productID: UUID) {
+        processedDirtyLock.lock()
+        dirtyProcessedProductIDs.insert(productID)
+        processedDirtyLock.unlock()
+    }
+
+    static func clearProcessedImageDirty(_ productID: UUID) {
+        processedDirtyLock.lock()
+        dirtyProcessedProductIDs.remove(productID)
+        processedDirtyLock.unlock()
+    }
+
+    static func isProcessedImageDirty(_ productID: UUID) -> Bool {
+        processedDirtyLock.lock()
+        let dirty = dirtyProcessedProductIDs.contains(productID)
+        processedDirtyLock.unlock()
+        return dirty
+    }
+
+    static func hasDirtyProcessedImages(in products: [CapturedProduct]) -> Bool {
+        processedDirtyLock.lock()
+        defer { processedDirtyLock.unlock() }
+        for product in products where dirtyProcessedProductIDs.contains(product.id) {
+            return true
+        }
+        return false
+    }
+
+    /// True when proc JPEG must be encoded and written for this product.
+    private static func processedImageNeedsDiskWrite(_ product: CapturedProduct) -> Bool {
+        if isProcessedImageDirty(product.id) { return true }
+        guard let url = processedImageFileURL(for: product.id) else { return true }
+        return !FileManager.default.fileExists(atPath: url.path)
+    }
     private static var activeSessionID: UUID?
 
     private static var isOnIOQueue: Bool {
@@ -319,6 +361,50 @@ enum SessionDiskStore {
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
+    /// On-disk full-resolution source master (`source_{uuid}.jpg`) when preserved for new items.
+    static func sourceMasterFileURL(for id: UUID) -> URL? {
+        let url = sourceMasterWriteURL(id)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    static func loadSourceMasterImage(id: UUID) -> UIImage? {
+        guard let url = sourceMasterFileURL(for: id) else { return nil }
+        return autoreleasepool { UIImage(contentsOfFile: url.path) }
+    }
+
+    /// Header-only pixel size for the on-disk processing original (`orig_*.png`).
+    static func originalPixelSize(for id: UUID) -> CGSize? {
+        guard let url = originalImageFileURL(for: id),
+              let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+              let w = props[kCGImagePropertyPixelWidth] as? CGFloat,
+              let h = props[kCGImagePropertyPixelHeight] as? CGFloat,
+              w > 0, h > 0 else { return nil }
+        return CGSize(width: w, height: h)
+    }
+
+    /// Header-only pixel size for the on-disk processed preview (`proc_*.jpg`).
+    static func processedPixelSize(for id: UUID) -> CGSize? {
+        guard let url = processedImageFileURL(for: id),
+              let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+              let w = props[kCGImagePropertyPixelWidth] as? CGFloat,
+              let h = props[kCGImagePropertyPixelHeight] as? CGFloat,
+              w > 0, h > 0 else { return nil }
+        return CGSize(width: w, height: h)
+    }
+
+    /// Header-only pixel size for the encoded source master (avoids full decode).
+    static func sourceMasterPixelSize(for id: UUID) -> CGSize? {
+        guard let url = sourceMasterFileURL(for: id),
+              let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+              let w = props[kCGImagePropertyPixelWidth] as? CGFloat,
+              let h = props[kCGImagePropertyPixelHeight] as? CGFloat,
+              w > 0, h > 0 else { return nil }
+        return CGSize(width: w, height: h)
+    }
+
     /// Loads one original from disk for bulk reprocess/reset — avoids holding duplicate bitmaps in memory.
     static func loadOriginalImage(id: UUID) -> UIImage? {
         guard let url = originalImageFileURL(for: id) else { return nil }
@@ -401,6 +487,40 @@ enum SessionDiskStore {
         baseFolder.appendingPathComponent("orig_\(id.uuidString).jpg")
     }
 
+    private static func sourceMasterWriteURL(_ id: UUID) -> URL {
+        baseFolder.appendingPathComponent("source_\(id.uuidString).jpg")
+    }
+
+    private static func trackPersistedAssetFilenames(
+        for record: PersistedProduct,
+        product: CapturedProduct?,
+        into keep: inout Set<String>
+    ) {
+        keep.insert(imageURL(record.id, original: true).lastPathComponent)
+        keep.insert(imageURL(record.id, original: false).lastPathComponent)
+        if product?.imagePipelineProfile?.hasSourceMasterFile == true
+            || record.hasSourceMasterFile == true
+            || sourceMasterFileURL(for: record.id) != nil {
+            keep.insert(sourceMasterWriteURL(record.id).lastPathComponent)
+        }
+    }
+
+    static func imagePipelineProfile(from record: PersistedProduct) -> ImagePipelineProfile? {
+        guard let pw = record.processingOriginalPixelWidth,
+              let ph = record.processingOriginalPixelHeight,
+              let rw = record.previewRenderPixelWidth,
+              let rh = record.previewRenderPixelHeight else { return nil }
+        return ImagePipelineProfile(
+            sourceMasterPixelWidth: record.sourceMasterPixelWidth,
+            sourceMasterPixelHeight: record.sourceMasterPixelHeight,
+            processingOriginalPixelWidth: pw,
+            processingOriginalPixelHeight: ph,
+            previewRenderPixelWidth: rw,
+            previewRenderPixelHeight: rh,
+            hasSourceMasterFile: record.hasSourceMasterFile ?? false
+        )
+    }
+
     struct PersistedProduct: Codable {
         var id: UUID
         var sequence: Int
@@ -429,6 +549,7 @@ enum SessionDiskStore {
         var toneShadows: Double?
         var toneVibrance: Double?
         var toneWarmth: Double?
+        /// Legacy edge-brush fields — decoded for old sessions, never written or applied.
         var cutoutFeather: Double?
         var cutoutBrushMaskData: Data?
         var studioShadowEnabled: Bool?
@@ -450,7 +571,20 @@ enum SessionDiskStore {
         var upscaled: Bool?
         var isCompositeBundle: Bool?
         var compositeLayoutData: Data?
+        var loupeLayoutData: Data?
         var suppressBrandMark: Bool?
+        /// High-resolution master pipeline metadata (Phase 1+). Absent on legacy sessions.
+        var sourceMasterPixelWidth: Int?
+        var sourceMasterPixelHeight: Int?
+        var processingOriginalPixelWidth: Int?
+        var processingOriginalPixelHeight: Int?
+        var previewRenderPixelWidth: Int?
+        var previewRenderPixelHeight: Int?
+        var hasSourceMasterFile: Bool?
+        var hasCommittedRasterPreview: Bool?
+        var hasDefringeSharpenApplied: Bool?
+        var captureRevision: Int?
+        var captureQualitySnapshot: CaptureQualitySnapshot?
     }
 
     private struct Manifest: Codable {
@@ -485,8 +619,9 @@ enum SessionDiskStore {
             toneShadows: product.toneAdjustments.shadows,
             toneVibrance: product.toneAdjustments.vibrance,
             toneWarmth: product.toneAdjustments.warmth,
-            cutoutFeather: product.cutoutFeather,
-            cutoutBrushMaskData: product.cutoutBrushMaskData,
+            // Legacy cutout feather / brush mask fields are intentionally not written.
+            cutoutFeather: nil,
+            cutoutBrushMaskData: nil,
             studioShadowEnabled: product.studioShadow.isEnabled,
             studioShadowOpacity: product.studioShadow.opacity,
             studioShadowBlur: product.studioShadow.blur,
@@ -503,7 +638,19 @@ enum SessionDiskStore {
             upscaled: product.upscaled,
             isCompositeBundle: product.isCompositeBundle,
             compositeLayoutData: product.compositeLayoutData,
-            suppressBrandMark: product.suppressBrandMark
+            loupeLayoutData: product.loupeLayoutData,
+            suppressBrandMark: product.suppressBrandMark,
+            sourceMasterPixelWidth: product.imagePipelineProfile?.sourceMasterPixelWidth,
+            sourceMasterPixelHeight: product.imagePipelineProfile?.sourceMasterPixelHeight,
+            processingOriginalPixelWidth: product.imagePipelineProfile?.processingOriginalPixelWidth,
+            processingOriginalPixelHeight: product.imagePipelineProfile?.processingOriginalPixelHeight,
+            previewRenderPixelWidth: product.imagePipelineProfile?.previewRenderPixelWidth,
+            previewRenderPixelHeight: product.imagePipelineProfile?.previewRenderPixelHeight,
+            hasSourceMasterFile: product.imagePipelineProfile?.hasSourceMasterFile,
+            hasCommittedRasterPreview: product.hasCommittedRasterPreview ? true : nil,
+            hasDefringeSharpenApplied: product.hasDefringeSharpenApplied ? true : nil,
+            captureRevision: product.captureRevision > 0 ? product.captureRevision : nil,
+            captureQualitySnapshot: product.captureQualitySnapshot
         )
     }
 
@@ -519,22 +666,24 @@ enum SessionDiskStore {
         }
     }
 
-    /// Processed JPEG bytes for disk write — reads existing file when RAM was evicted
-    /// (mirrors `encodedOriginalData`). Re-encoding the 1×1 placeholder would overwrite a good `proc_*.jpg`.
+    /// Processed JPEG bytes for disk write — skips re-encode when preview is unchanged on disk.
     private static func encodedProcessedData(for product: CapturedProduct) -> Data? {
         autoreleasepool {
-            if product.isProcessedEvicted {
+            if product.image === CapturedProduct.diskBackedOriginalPlaceholder {
+                return nil
+            }
+            if !processedImageNeedsDiskWrite(product) {
                 #if DEBUG
                 NSLog(
-                    "[ProcessedWriteForensics] encodedProcessedData REUSE_DISK id=%@ (processed evicted — skip re-encode)",
+                    "[SessionDiskStore] skip proc write id=%@ (unchanged on disk)",
                     product.id.uuidString
                 )
                 #endif
+                return nil
+            }
+            if product.isProcessedEvicted {
                 guard let url = processedImageFileURL(for: product.id) else { return nil }
                 return try? Data(contentsOf: url)
-            }
-            if product.image === CapturedProduct.diskBackedOriginalPlaceholder {
-                return nil
             }
             #if DEBUG
             ProcessedWriteForensics.recordBoundary(
@@ -579,8 +728,8 @@ enum SessionDiskStore {
                 for (record, origData, procData) in snapshot {
                     let origURL = imageURL(record.id, original: true)
                     let procURL = imageURL(record.id, original: false)
-                    keepFilenames.insert(origURL.lastPathComponent)
-                    keepFilenames.insert(procURL.lastPathComponent)
+                    let product = products.first(where: { $0.id == record.id })
+                    trackPersistedAssetFilenames(for: record, product: product, into: &keepFilenames)
                     if let d = origData {
                         if !writeDataAtomically(d, to: origURL, failureMessage: "Couldn’t save an original photo to disk.") {
                             wroteAnyFailure = true
@@ -589,6 +738,8 @@ enum SessionDiskStore {
                     if let d = procData {
                         if !writeDataAtomically(d, to: procURL, failureMessage: "Couldn’t save a processed photo to disk.") {
                             wroteAnyFailure = true
+                        } else {
+                            clearProcessedImageDirty(record.id)
                         }
                         #if DEBUG
                         Self.debugTraceEncodedProcWrite(data: d, id: record.id, reason: "saveQueue/writeSnapshot", diskURL: procURL)
@@ -613,6 +764,10 @@ enum SessionDiskStore {
                 } else {
                     reportFailure("Couldn’t encode the session manifest.")
                 }
+
+                #if DEBUG
+                HighResLineage.logSnapshotWrite(productCount: products.count, products: products)
+                #endif
 
                 guard pruneStaleFiles else { return }
                 if let existing = try? fm.contentsOfDirectory(atPath: folder.path) {
@@ -664,10 +819,11 @@ enum SessionDiskStore {
             var keepFilenames: Set<String> = [manifestName]
             for (record, procData) in snapshot {
                 let procURL = imageURL(record.id, original: false)
-                keepFilenames.insert(imageURL(record.id, original: true).lastPathComponent)
-                keepFilenames.insert(procURL.lastPathComponent)
+                let product = products.first(where: { $0.id == record.id })
+                trackPersistedAssetFilenames(for: record, product: product, into: &keepFilenames)
                 if let d = procData {
                     _ = writeDataAtomically(d, to: procURL, failureMessage: "Couldn’t save a processed photo to disk.")
+                    clearProcessedImageDirty(record.id)
                     #if DEBUG
                     Self.debugTraceEncodedProcWrite(data: d, id: record.id, reason: "saveManifestAndProcessedImages", diskURL: procURL)
                     #endif
@@ -724,6 +880,7 @@ enum SessionDiskStore {
         _ product: CapturedProduct,
         allProducts: [CapturedProduct],
         generation: UInt64,
+        sourceMasterData: Data? = nil,
         onComplete: (() -> Void)? = nil
     ) {
         generationLock.lock()
@@ -752,6 +909,9 @@ enum SessionDiskStore {
                     #if DEBUG
                     Self.debugTraceEncodedProcWrite(data: d, id: record.id, reason: "appendProductAndManifest", diskURL: procURL)
                     #endif
+                }
+                if let d = sourceMasterData {
+                    try? d.write(to: sourceMasterWriteURL(record.id), options: .atomic)
                 }
 
                 generationLock.lock()
@@ -788,6 +948,50 @@ enum SessionDiskStore {
         )
     }
     #endif
+
+    /// Persists manifest metadata only — no proc/orig re-encode when previews are unchanged.
+    static func saveManifestOnly(_ products: [CapturedProduct], generation: UInt64, waitUntilDone: Bool = false) {
+        let work = {
+            autoreleasepool {
+                let records = products.map { persistedRecord(from: $0) }
+                let fm = FileManager.default
+                let folder = baseFolder
+                do {
+                    try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+                } catch {
+                    reportFailure("Couldn’t create the session folder on disk.")
+                    return
+                }
+
+                generationLock.lock()
+                latestSaveGeneration = max(latestSaveGeneration, generation)
+                let isLatest = generation == latestSaveGeneration
+                generationLock.unlock()
+                guard isLatest else { return }
+
+                let manifest = Manifest(products: records)
+                if let data = try? JSONEncoder().encode(manifest) {
+                    _ = writeDataAtomically(
+                        data,
+                        to: folder.appendingPathComponent(manifestName),
+                        failureMessage: "Couldn’t save the session manifest. Recent edits may be lost if the app quits."
+                    )
+                } else {
+                    reportFailure("Couldn’t encode the session manifest.")
+                }
+
+                #if DEBUG
+                NSLog("[SessionDiskStore] manifest-only save items=%d", products.count)
+                #endif
+            }
+        }
+
+        if waitUntilDone {
+            ioQueue.sync(execute: work)
+        } else {
+            ioQueue.async(execute: work)
+        }
+    }
 
     /// Blocks until the queue snapshot is fully written — used before backgrounding or termination.
     static func saveQueueAndWait(_ products: [CapturedProduct], generation: UInt64, pruneStaleFiles: Bool = true) {
@@ -844,7 +1048,6 @@ enum SessionDiskStore {
                 vibrance: r.toneVibrance ?? 0,
                 warmth: r.toneWarmth ?? 0
             )
-            let feather = r.cutoutFeather ?? 0.35
             let shadow = SoftSyntheticShadowSettings(
                 isEnabled: r.studioShadowEnabled ?? true,
                 opacity: r.studioShadowOpacity ?? SoftSyntheticShadowSettings.studioDefault.opacity,
@@ -852,6 +1055,10 @@ enum SessionDiskStore {
             ).clamped()
             let preMode = r.preUpscaleEnhancementModeRaw.flatMap { PhotoEnhancementMode(rawValue: $0) }
             let preStr = r.preUpscaleStudioAIStrengthRaw.flatMap { StudioAIStrength(rawValue: $0) }
+            let pipelineProfile = ImageAssetPipeline.resolvedProfileOnLoad(
+                productID: r.id,
+                manifestProfile: imagePipelineProfile(from: r)
+            )
             out.append(
                 CapturedProduct(
                     id: r.id,
@@ -877,8 +1084,6 @@ enum SessionDiskStore {
                     photoFilterIntensity: filtI,
                     adjustAutoEnhance: autoAdj,
                     toneAdjustments: tones,
-                    cutoutFeather: feather,
-                    cutoutBrushMaskData: r.cutoutBrushMaskData,
                     studioShadow: shadow,
                     preUpscaleCanvasWidth: r.preUpscaleCanvasWidth,
                     preUpscaleCanvasHeight: r.preUpscaleCanvasHeight,
@@ -893,9 +1098,20 @@ enum SessionDiskStore {
                     upscaled: r.upscaled ?? false,
                     isCompositeBundle: r.isCompositeBundle ?? false,
                     compositeLayoutData: r.compositeLayoutData,
-                    suppressBrandMark: r.suppressBrandMark ?? false
+                    loupeLayoutData: r.loupeLayoutData,
+                    suppressBrandMark: r.suppressBrandMark ?? false,
+                    hasCommittedRasterPreview: r.hasCommittedRasterPreview ?? false,
+                    hasDefringeSharpenApplied: r.hasDefringeSharpenApplied ?? false,
+                    imagePipelineProfile: pipelineProfile,
+                    captureRevision: r.captureRevision ?? 0,
+                    captureQualitySnapshot: r.captureQualitySnapshot
                 )
             )
+            #if DEBUG
+            if let loaded = out.last {
+                HighResLineage.log(.snapshotLoad, product: loaded)
+            }
+            #endif
         }
         return out.isEmpty ? nil : out
     }

@@ -44,7 +44,7 @@ struct ToneAdjustSheet: View {
                 .padding(.horizontal, DS.Space.screenHorizontal)
                 .padding(.vertical, 16)
             }
-            .background(DS.ColorToken.backgroundSecondary)
+            .background(DS.ColorToken.groupedBackground)
             .navigationTitle("Tone")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

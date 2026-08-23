@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Full-width share/export format picker (replaces compact `confirmationDialog` popovers).
+/// Full-width share/export format picker — clear outcomes for Images / Images+CSV / Package.
 struct ExportShareOptionsSheet: View {
     let title: String
     let message: String
@@ -14,91 +14,86 @@ struct ExportShareOptionsSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(title)
-                    .font(DS.TypeScale.sectionTitle)
-                    .foregroundStyle(DS.ColorToken.label)
-                Text(message)
-                    .font(DS.TypeScale.caption)
-                    .foregroundStyle(DS.ColorToken.secondaryLabel)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, DS.Space.screenHorizontal)
-            .padding(.top, 12)
-            .padding(.bottom, 10)
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: DS.Space.section) {
+                    Text(message)
+                        .font(DS.TypeScale.caption)
+                        .foregroundStyle(DS.ColorToken.secondaryLabel)
+                        .fixedSize(horizontal: false, vertical: true)
 
-            ViewThatFits(in: .vertical) {
-                optionsStack
-                ScrollView {
-                    optionsStack
+                    exportGroup(title: "Package") {
+                        shareOptionButton(
+                            title: "Export Package",
+                            subtitle: isSingleImage
+                                ? "ZIP with image, product CSV, and manifest"
+                                : "ZIP with selected images, product CSV, and manifest",
+                            systemImage: PSDesignIcons.zip,
+                            emphasis: .primary,
+                            action: onZip
+                        )
+                    }
+
+                    exportGroup(title: "Images") {
+                        shareOptionButton(
+                            title: isSingleImage ? "JPG Image…" : "JPG Images…",
+                            subtitle: "Share processed photos. Optional CSV on the next step.",
+                            systemImage: "photo",
+                            emphasis: .secondary,
+                            action: onJPG
+                        )
+                        shareOptionButton(
+                            title: isSingleImage ? "PNG Transparent Cutout…" : "PNG Transparent Cutouts…",
+                            subtitle: "Keeps transparency when backgrounds were removed. Optional CSV next.",
+                            systemImage: "circle.dashed",
+                            emphasis: .secondary,
+                            action: onPNG
+                        )
+                    }
+
+                    exportGroup(title: "Data") {
+                        shareOptionButton(
+                            title: "CSV Only",
+                            subtitle: "Product metadata spreadsheet without images.",
+                            systemImage: PSDesignIcons.csv,
+                            emphasis: .secondary,
+                            action: onCSV
+                        )
+                    }
                 }
-                .scrollIndicators(.hidden)
+                .padding(.horizontal, DS.Space.screenHorizontal)
+                .padding(.top, DS.Space.stack)
+                .padding(.bottom, DS.Space.section)
             }
-
-            Button {
-                onCancel?()
-                dismiss()
-            } label: {
-                Text("Cancel")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(DS.ColorToken.label)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 52)
-                    .background(
-                        RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous)
-                            .fill(DS.ColorToken.backgroundTertiary)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous)
-                            .stroke(DS.ColorToken.separator, lineWidth: 1)
-                    )
+            .background(DS.ColorToken.groupedBackground)
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        onCancel?()
+                        dismiss()
+                    }
+                }
             }
-            .buttonStyle(FeedbackPressButtonStyle(pressedScale: DS.Motion.pressScaleCompact, playsHaptic: true))
-            .padding(.horizontal, DS.Space.screenHorizontal)
-            .padding(.top, 10)
-            .padding(.bottom, 12)
         }
-        .frame(maxWidth: .infinity)
-        .background(DS.ColorToken.backgroundSecondary)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .presentationCornerRadius(22)
     }
 
-    private var optionsStack: some View {
-        VStack(spacing: 8) {
-            shareOptionButton(
-                title: "ZIP export",
-                subtitle: isSingleImage ? "Images, CSV, and manifest in one archive" : "All selected images in one ZIP",
-                systemImage: "doc.zipper",
-                emphasis: .primary,
-                action: onZip
-            )
-            shareOptionButton(
-                title: isSingleImage ? "JPG image…" : "JPG images…",
-                subtitle: "Optional CSV on the next step",
-                systemImage: "photo",
-                emphasis: .secondary,
-                action: onJPG
-            )
-            shareOptionButton(
-                title: isSingleImage ? "PNG transparent cutout…" : "PNG transparent cutouts…",
-                subtitle: "Keeps transparency when backgrounds were removed",
-                systemImage: "circle.dashed",
-                emphasis: .secondary,
-                action: onPNG
-            )
-            shareOptionButton(
-                title: "CSV only",
-                subtitle: "Inventory list without images",
-                systemImage: "tablecells",
-                emphasis: .secondary,
-                action: onCSV
-            )
+    private func exportGroup<Content: View>(
+        title: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: DS.Space.tight) {
+            Text(title)
+                .font(DS.TypeScale.caption.weight(.semibold))
+                .foregroundStyle(DS.ColorToken.secondaryLabel)
+                .textCase(.uppercase)
+            VStack(spacing: DS.Space.stack) {
+                content()
+            }
         }
-        .padding(.horizontal, DS.Space.screenHorizontal)
     }
 
     private enum Emphasis {
@@ -127,7 +122,7 @@ struct ExportShareOptionsSheet: View {
                     Text(subtitle)
                         .font(DS.TypeScale.micro)
                         .opacity(0.85)
-                        .lineLimit(2)
+                        .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
@@ -137,8 +132,8 @@ struct ExportShareOptionsSheet: View {
             }
             .foregroundStyle(emphasis == .primary ? DS.ColorToken.onAccent : DS.ColorToken.label)
             .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous)
                     .fill(emphasis == .primary ? DS.ColorToken.primaryButtonFill : DS.ColorToken.backgroundTertiary)
@@ -149,5 +144,6 @@ struct ExportShareOptionsSheet: View {
             )
         }
         .buttonStyle(FeedbackPressButtonStyle(pressedScale: DS.Motion.pressScaleCompact, playsHaptic: true))
+        .accessibilityLabel("\(title). \(subtitle)")
     }
 }

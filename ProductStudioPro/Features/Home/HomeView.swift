@@ -179,11 +179,11 @@ struct HomeView: View {
                 subtitle: subtitle,
                 statusLabel: statusLabel(for: product),
                 statusTone: statusTone(for: product),
-                thumbnail: QueueRowThumbnailCache.thumbnail(
+                thumbnail: QueueRowThumbnailCache.cached(
                     for: product.id,
                     image: product.image,
                     displayPoints: 56
-                ),
+                ) ?? product.image,
                 queueIndex: index
             )
         }
@@ -232,9 +232,13 @@ struct HomeView: View {
     // MARK: - Navigation
 
     private func navigate(to route: AppRoute) {
-        TapFeedback.deferAction {
-            session.navigationPath.append(route)
-        }
+        #if DEBUG
+        let t0 = InteractionTapTiming.begin("Home.navigate.\(String(describing: route))")
+        #endif
+        session.navigationPath.append(route)
+        #if DEBUG
+        InteractionTapTiming.end(t0, note: "navigationPath updated")
+        #endif
     }
 
     private func navigateToQueueAfterImport() {
@@ -670,10 +674,10 @@ Background Defaults:
 Starting point for the session. Design fills in Preview → Format Background or apply a Home template. Optional reset to white on launch.
 
 Canvas & Export:
-Export profiles (Amazon / Shopify / Walmart / Custom) set square canvas, fill, JPG quality, and compress. Editing those controls switches the profile back to Custom.
-• 1200×1200 = Standard · 1600×1600 = Premium detail
-• Fill Ratio 95% recommended
-• Compress Before Sharing keeps ZIP/JPG email-friendly
+Export Defaults set resolution (Standard through Max) and JPG quality for sharing. Canvas controls preview composition only — not final export size.
+• Preview canvas ~1200×1200 stays lightweight
+• Default export: High · 2400×2400 · JPG 92%
+• Fill Ratio 95% recommended for catalog shots
 
 Naming & Multi-Angle:
 UPC scan, Random, or Manual; enable angles in Settings or on the capture screen.

@@ -26,13 +26,18 @@ enum PSDesignIcons {
     // MARK: - Editing
 
     static let polish = "sparkles"
+    static let edit = "slider.horizontal.3"
     static let background = "paintpalette.fill"
-    static let cutout = "scissors"
+    static let aspect = "rectangle.ratio.3.to.4"
     static let shadow = "shadow"
     static let rotate = "rotate.right"
     static let flip = "arrow.left.and.right.righttriangle.left.righttriangle.right"
     static let filter = "camera.filters"
     static let markup = "pencil.tip.crop.circle"
+    static let loupe = "plus.magnifyingglass"
+    static let reset = "arrow.counterclockwise"
+    static let fullscreen = "arrow.up.left.and.arrow.down.right"
+    static let duplicate = "plus.square.on.square"
 
     // MARK: - Status
 

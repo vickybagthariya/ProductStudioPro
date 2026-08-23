@@ -145,26 +145,31 @@ private final class GridPresetCell: UICollectionViewCell {
     override init(frame: CGRect) {
         super.init(frame: frame)
         contentView.backgroundColor = UIColor.secondarySystemBackground
-        contentView.layer.cornerRadius = 10
+        contentView.layer.cornerRadius = DS.Radius.chip
         contentView.layer.cornerCurve = .continuous
-        titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
+        titleLabel.font = .systemFont(ofSize: 14, weight: .semibold)
         titleLabel.textAlignment = .center
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(titleLabel)
         NSLayoutConstraint.activate([
-            titleLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 12),
-            titleLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -12),
+            titleLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 10),
+            titleLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -10),
             titleLabel.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
         ])
+        isAccessibilityElement = true
     }
 
     required init?(coder: NSCoder) { nil }
 
     func configure(matrix: CompositeLayoutMatrix, selected: Bool) {
         titleLabel.text = matrix.label
-        contentView.backgroundColor = selected ? UIColor.systemBlue.withAlphaComponent(0.18) : UIColor.secondarySystemBackground
-        contentView.layer.borderWidth = selected ? 2 : 0
-        contentView.layer.borderColor = selected ? UIColor.systemBlue.cgColor : nil
+        accessibilityLabel = "Layout \(matrix.label)"
+        accessibilityTraits = selected ? [.button, .selected] : .button
+        let accent = DSUIKit.accent(traitCollection)
+        contentView.backgroundColor = selected ? accent.withAlphaComponent(0.14) : UIColor.secondarySystemBackground
+        contentView.layer.borderWidth = selected ? 1.5 : 0
+        contentView.layer.borderColor = selected ? accent.cgColor : nil
+        titleLabel.textColor = selected ? accent : .label
     }
 }
 
@@ -205,10 +210,12 @@ final class GroupedCoverEditorViewController: UIViewController {
     private let workspaceView = UIView()
     private let canvasContainer = UIView()
     private let canvasView = GroupedCoverCanvasBackgroundView()
-    private let controlsBar = UIStackView()
-    private let gapLabel = UILabel()
+    private let editorChrome = UIStackView()
+    private let spacingSlider = UISlider()
+    private let spacingValueLabel = UILabel()
+    private let layoutFamilySegment = UISegmentedControl(items: CompositeLayoutMatrix.Family.allCases.map(\.rawValue))
     private let presetCollectionView: UICollectionView
-    private let freeformSwitch = UISwitch()
+    private var layoutFamily: CompositeLayoutMatrix.Family = .auto
     private var canvasAspectConstraint: NSLayoutConstraint?
 
     private var canvasPixelSize: CGSize {
@@ -216,7 +223,7 @@ final class GroupedCoverEditorViewController: UIViewController {
     }
 
     private var eligiblePresets: [CompositeLayoutMatrix] {
-        CompositeLayoutMatrix.presets(forProductCount: sourceProducts.count)
+        CompositeLayoutMatrix.presets(forProductCount: sourceProducts.count, family: layoutFamily)
     }
 
     private var activeCellCount: Int {
@@ -226,9 +233,9 @@ final class GroupedCoverEditorViewController: UIViewController {
     init() {
         let layout = UICollectionViewFlowLayout()
         layout.scrollDirection = .horizontal
-        layout.minimumInteritemSpacing = 10
-        layout.minimumLineSpacing = 10
-        layout.sectionInset = UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 16)
+        layout.minimumInteritemSpacing = 8
+        layout.minimumLineSpacing = 8
+        layout.sectionInset = UIEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
         presetCollectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)
         super.init(nibName: nil, bundle: nil)
     }
@@ -248,11 +255,15 @@ final class GroupedCoverEditorViewController: UIViewController {
             isFreeformMode = layout.isFreeformMode
             canvasWidth = layout.resolvedCanvasWidth
             canvasHeight = layout.resolvedCanvasHeight
+            layoutFamily = layout.isFreeformMode ? .freeform : layout.matrix.family
         } else {
             currentMatrix = CompositeLayoutMatrix.defaultMatrix(forProductCount: max(2, sourceProducts.count))
+            layoutFamily = .auto
         }
         configureNavigation()
         configureLayout()
+        syncLayoutFamilySegment()
+        updateSpacingControls()
         showBlockingOverlay(message: "Preparing cutouts…")
         preloadCutouts()
     }
@@ -271,53 +282,46 @@ final class GroupedCoverEditorViewController: UIViewController {
             target: self,
             action: #selector(cancelTapped)
         )
-        navigationItem.rightBarButtonItem = UIBarButtonItem(
+        navigationItem.leftBarButtonItem?.accessibilityLabel = "Cancel"
+        let saveItem = UIBarButtonItem(
             title: "Save",
             style: .done,
             target: self,
             action: #selector(saveTapped)
         )
+        saveItem.accessibilityLabel = "Save"
+        navigationItem.rightBarButtonItem = saveItem
 
-        freeformSwitch.isOn = isFreeformMode
-        freeformSwitch.addTarget(self, action: #selector(freeformToggled), for: .valueChanged)
-        let freeformItem = UIBarButtonItem(customView: makeFreeformControl())
-        let aspectItem = UIBarButtonItem(
+        let canvasItem = UIBarButtonItem(
+            title: "Canvas",
             image: UIImage(systemName: "rectangle.ratio.3.to.4"),
             menu: makeCanvasAspectMenu()
         )
-        aspectItem.accessibilityLabel = "Canvas aspect"
-        let forwardItem = UIBarButtonItem(
-            image: UIImage(systemName: "square.3.layers.3d.top.filled"),
-            style: .plain,
-            target: self,
-            action: #selector(bringForwardTapped)
-        )
-        let backwardItem = UIBarButtonItem(
-            image: UIImage(systemName: "square.3.layers.3d.bottom.filled"),
-            style: .plain,
-            target: self,
-            action: #selector(sendBackwardTapped)
-        )
-        toolbarItems = [aspectItem, .flexibleSpace(), freeformItem, .flexibleSpace(), backwardItem, forwardItem]
-        navigationController?.isToolbarHidden = false
-    }
+        canvasItem.accessibilityLabel = "Canvas size"
 
-    private func makeFreeformControl() -> UIView {
-        let stack = UIStackView(arrangedSubviews: [
-            { let l = UILabel(); l.text = "Freeform"; l.font = .systemFont(ofSize: 13, weight: .medium); return l }(),
-            freeformSwitch,
-        ])
-        stack.axis = .horizontal
-        stack.spacing = 8
-        stack.alignment = .center
-        return stack
+        let backwardItem = UIBarButtonItem(
+            title: "Back",
+            image: UIImage(systemName: "square.3.layers.3d.bottom.filled"),
+            primaryAction: UIAction { [weak self] _ in self?.sendBackwardTapped() }
+        )
+        backwardItem.accessibilityLabel = "Send Backward"
+
+        let forwardItem = UIBarButtonItem(
+            title: "Front",
+            image: UIImage(systemName: "square.3.layers.3d.top.filled"),
+            primaryAction: UIAction { [weak self] _ in self?.bringForwardTapped() }
+        )
+        forwardItem.accessibilityLabel = "Bring Forward"
+
+        toolbarItems = [canvasItem, .flexibleSpace(), backwardItem, forwardItem]
+        navigationController?.isToolbarHidden = false
     }
 
     private func configureLayout() {
         workspaceView.translatesAutoresizingMaskIntoConstraints = false
         canvasContainer.translatesAutoresizingMaskIntoConstraints = false
         canvasView.translatesAutoresizingMaskIntoConstraints = false
-        controlsBar.translatesAutoresizingMaskIntoConstraints = false
+        editorChrome.translatesAutoresizingMaskIntoConstraints = false
         presetCollectionView.translatesAutoresizingMaskIntoConstraints = false
 
         canvasView.primaryColor = primaryColor
@@ -327,34 +331,61 @@ final class GroupedCoverEditorViewController: UIViewController {
         canvasView.layer.cornerRadius = 8
         canvasView.layer.cornerCurve = .continuous
 
-        controlsBar.axis = .horizontal
-        controlsBar.alignment = .center
-        controlsBar.spacing = 12
-        controlsBar.distribution = .fill
+        editorChrome.axis = .vertical
+        editorChrome.alignment = .fill
+        editorChrome.spacing = 10
+        editorChrome.isLayoutMarginsRelativeArrangement = true
+        editorChrome.layoutMargins = UIEdgeInsets(top: 8, left: 16, bottom: 4, right: 16)
 
-        gapLabel.font = .systemFont(ofSize: 14, weight: .semibold)
-        gapLabel.textColor = .label
-        gapLabel.textAlignment = .center
-        gapLabel.setContentHuggingPriority(.required, for: .horizontal)
-        updateGapLabel()
+        layoutFamilySegment.selectedSegmentIndex = CompositeLayoutMatrix.Family.allCases.firstIndex(of: layoutFamily) ?? 0
+        layoutFamilySegment.addTarget(self, action: #selector(layoutFamilyChanged(_:)), for: .valueChanged)
+        layoutFamilySegment.accessibilityLabel = "Layout"
 
-        let decreaseGap = makeGapButton(systemName: "minus.circle.fill", action: #selector(decreaseGapTapped))
-        let increaseGap = makeGapButton(systemName: "plus.circle.fill", action: #selector(increaseGapTapped))
-        controlsBar.addArrangedSubview(decreaseGap)
-        controlsBar.addArrangedSubview(gapLabel)
-        controlsBar.addArrangedSubview(increaseGap)
+        let layoutHeader = makeChromeCaption("Layout")
+        let variantsHeader = makeChromeCaption("Arrangement")
+        let spacingHeaderRow = UIStackView(arrangedSubviews: [
+            makeChromeCaption("Spacing"),
+            { let s = UIView(); s.setContentHuggingPriority(.defaultLow, for: .horizontal); return s }(),
+            spacingValueLabel,
+        ])
+        spacingHeaderRow.axis = .horizontal
+        spacingHeaderRow.alignment = .center
 
-        canvasContainer.addSubview(canvasView)
-        workspaceView.addSubview(canvasContainer)
-        view.addSubview(workspaceView)
-        view.addSubview(controlsBar)
-        view.addSubview(presetCollectionView)
+        spacingValueLabel.font = .systemFont(ofSize: 13, weight: .semibold)
+        spacingValueLabel.textColor = .secondaryLabel
+        spacingValueLabel.setContentHuggingPriority(.required, for: .horizontal)
+
+        spacingSlider.minimumValue = Float(CompositeLayoutEngine.minGridGapPoints)
+        spacingSlider.maximumValue = Float(CompositeLayoutEngine.maxGridGapPoints)
+        spacingSlider.value = Float(gridGapPoints)
+        spacingSlider.addTarget(self, action: #selector(spacingSliderChanged(_:)), for: .valueChanged)
+        spacingSlider.accessibilityLabel = "Spacing"
+
+        let decreaseGap = makeGapButton(systemName: "minus", action: #selector(decreaseGapTapped))
+        let increaseGap = makeGapButton(systemName: "plus", action: #selector(increaseGapTapped))
+        let spacingRow = UIStackView(arrangedSubviews: [decreaseGap, spacingSlider, increaseGap])
+        spacingRow.axis = .horizontal
+        spacingRow.alignment = .center
+        spacingRow.spacing = 8
 
         presetCollectionView.backgroundColor = .clear
         presetCollectionView.showsHorizontalScrollIndicator = false
         presetCollectionView.dataSource = self
         presetCollectionView.delegate = self
         presetCollectionView.register(GridPresetCell.self, forCellWithReuseIdentifier: GridPresetCell.reuseID)
+        presetCollectionView.heightAnchor.constraint(equalToConstant: 40).isActive = true
+
+        editorChrome.addArrangedSubview(layoutHeader)
+        editorChrome.addArrangedSubview(layoutFamilySegment)
+        editorChrome.addArrangedSubview(variantsHeader)
+        editorChrome.addArrangedSubview(presetCollectionView)
+        editorChrome.addArrangedSubview(spacingHeaderRow)
+        editorChrome.addArrangedSubview(spacingRow)
+
+        canvasContainer.addSubview(canvasView)
+        workspaceView.addSubview(canvasContainer)
+        view.addSubview(workspaceView)
+        view.addSubview(editorChrome)
 
         let aspect = CGFloat(canvasWidth) / CGFloat(max(1, canvasHeight))
         let aspectConstraint = canvasContainer.widthAnchor.constraint(equalTo: canvasContainer.heightAnchor, multiplier: aspect)
@@ -363,7 +394,7 @@ final class GroupedCoverEditorViewController: UIViewController {
             workspaceView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
             workspaceView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
             workspaceView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
-            workspaceView.bottomAnchor.constraint(equalTo: controlsBar.topAnchor, constant: -10),
+            workspaceView.bottomAnchor.constraint(equalTo: editorChrome.topAnchor, constant: -8),
 
             canvasContainer.centerXAnchor.constraint(equalTo: workspaceView.centerXAnchor),
             canvasContainer.centerYAnchor.constraint(equalTo: workspaceView.centerYAnchor),
@@ -377,44 +408,112 @@ final class GroupedCoverEditorViewController: UIViewController {
             canvasView.trailingAnchor.constraint(equalTo: canvasContainer.trailingAnchor),
             canvasView.bottomAnchor.constraint(equalTo: canvasContainer.bottomAnchor),
 
-            controlsBar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
-            controlsBar.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
-            controlsBar.bottomAnchor.constraint(equalTo: presetCollectionView.topAnchor, constant: -8),
-            controlsBar.heightAnchor.constraint(equalToConstant: 36),
-
-            presetCollectionView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            presetCollectionView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            presetCollectionView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -8),
-            presetCollectionView.heightAnchor.constraint(equalToConstant: 56),
+            editorChrome.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            editorChrome.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            editorChrome.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -4),
         ])
+        refreshVariantVisibility()
+    }
+
+    private func makeChromeCaption(_ text: String) -> UILabel {
+        let label = UILabel()
+        label.text = text.uppercased()
+        label.font = .systemFont(ofSize: 11, weight: .semibold)
+        label.textColor = .secondaryLabel
+        return label
     }
 
     private func makeGapButton(systemName: String, action: Selector) -> UIButton {
         let button = UIButton(type: .system)
         button.setImage(UIImage(systemName: systemName), for: .normal)
-        button.tintColor = DSUIKit.accent(traitCollection)
+        button.tintColor = .label
         button.addTarget(self, action: action, for: .touchUpInside)
-        button.accessibilityLabel = systemName.contains("minus") ? "Decrease gap" : "Increase gap"
+        button.accessibilityLabel = systemName == "minus" ? "Decrease spacing" : "Increase spacing"
+        button.widthAnchor.constraint(equalToConstant: 32).isActive = true
+        button.heightAnchor.constraint(equalToConstant: 32).isActive = true
         DSUIKit.installPressFeedback(on: button, scale: DS.Motion.pressScaleIcon)
         return button
     }
 
-    private func updateGapLabel() {
-        gapLabel.text = "Gap: \(Int(gridGapPoints.rounded())) pt"
+    private func updateSpacingControls() {
+        spacingValueLabel.text = "\(Int(gridGapPoints.rounded())) pt"
+        spacingSlider.value = Float(gridGapPoints)
+    }
+
+    private func syncLayoutFamilySegment() {
+        if let idx = CompositeLayoutMatrix.Family.allCases.firstIndex(of: layoutFamily) {
+            layoutFamilySegment.selectedSegmentIndex = idx
+        }
+        refreshVariantVisibility()
+    }
+
+    private func refreshVariantVisibility() {
+        let showVariants = layoutFamily != .freeform && !eligiblePresets.isEmpty
+        presetCollectionView.isHidden = !showVariants
+        // Hide "Arrangement" caption (arrangedSubview index 2)
+        if editorChrome.arrangedSubviews.count > 2 {
+            editorChrome.arrangedSubviews[2].isHidden = !showVariants
+        }
+        presetCollectionView.reloadData()
+    }
+
+    @objc private func layoutFamilyChanged(_ sender: UISegmentedControl) {
+        let families = CompositeLayoutMatrix.Family.allCases
+        guard families.indices.contains(sender.selectedSegmentIndex) else { return }
+        let family = families[sender.selectedSegmentIndex]
+        layoutFamily = family
+        switch family {
+        case .freeform:
+            setFreeformMode(true)
+        case .auto:
+            setFreeformMode(false)
+            selectMatrix(CompositeLayoutMatrix.defaultMatrix(forProductCount: max(2, sourceProducts.count)))
+        case .row, .column, .grid:
+            setFreeformMode(false)
+            if let first = eligiblePresets.first {
+                selectMatrix(first)
+            } else if let fallback = CompositeLayoutMatrix.presets(forProductCount: sourceProducts.count).first {
+                selectMatrix(fallback)
+            }
+        }
+        refreshVariantVisibility()
+    }
+
+    private func setFreeformMode(_ enabled: Bool) {
+        isFreeformMode = enabled
+        if !enabled {
+            applyGridLayout(animated: true)
+        } else {
+            for index in layers.indices {
+                syncTransformFromView(at: index)
+            }
+        }
+    }
+
+    @objc private func spacingSliderChanged(_ slider: UISlider) {
+        let oldGap = gridGapPoints
+        gridGapPoints = CompositeLayoutEngine.clampGap(CGFloat(slider.value))
+        updateSpacingControls()
+        if isFreeformMode {
+            applyFreeformGapAdjustment(from: oldGap, animated: false)
+        } else {
+            applyGridLayout(animated: false)
+        }
     }
 
     private func makeCanvasAspectMenu() -> UIMenu {
-        var actions: [UIAction] = CanvasPresetCatalog.all.map { preset in
-            UIAction(title: preset.menuTitle, subtitle: preset.menuSubtitle) { [weak self] _ in
-                self?.applyCanvasPreset(width: preset.width, height: preset.height)
-            }
+        var children = CanvasPresetCatalog.groupedUIMenuChildren(
+            currentWidth: canvasWidth,
+            currentHeight: canvasHeight
+        ) { [weak self] width, height in
+            self?.applyCanvasPreset(width: width, height: height)
         }
-        actions.append(
+        children.append(
             UIAction(title: "Custom Size…", image: UIImage(systemName: "slider.horizontal.below.rectangle")) { [weak self] _ in
                 self?.presentCustomCanvasSizePrompt()
             }
         )
-        return UIMenu(title: "Canvas Size", children: actions)
+        return UIMenu(title: "Canvas Size", children: children)
     }
 
     private func applyCanvasPreset(width: Int, height: Int) {
@@ -522,8 +621,9 @@ final class GroupedCoverEditorViewController: UIViewController {
             currentMatrix = existingLayout.matrix
             gridGapPoints = CGFloat(existingLayout.gridGapPoints)
             isFreeformMode = existingLayout.isFreeformMode
-            freeformSwitch.isOn = isFreeformMode
-            updateGapLabel()
+            layoutFamily = existingLayout.isFreeformMode ? .freeform : existingLayout.matrix.family
+            syncLayoutFamilySegment()
+            updateSpacingControls()
         } else {
             let sizes = Dictionary(uniqueKeysWithValues: cutouts.map { ($0.0.id, $0.2) })
             layout = CompositeBundleLayout.initial(
@@ -747,10 +847,11 @@ final class GroupedCoverEditorViewController: UIViewController {
 
     private func updateSelectionHighlight() {
         for (index, layer) in layers.enumerated() {
-            layer.imageView.layer.borderWidth = index == selectedLayerIndex ? 2.5 : 0
-            layer.imageView.layer.borderColor = index == selectedLayerIndex ? DSUIKit.accent(traitCollection).cgColor : nil
-            layer.imageView.layer.shadowOpacity = index == selectedLayerIndex ? 0.18 : 0
-            layer.imageView.layer.shadowRadius = index == selectedLayerIndex ? 8 : 0
+            let selected = index == selectedLayerIndex
+            layer.imageView.layer.borderWidth = selected ? 1.5 : 0
+            layer.imageView.layer.borderColor = selected ? DSUIKit.accent(traitCollection).withAlphaComponent(0.95).cgColor : nil
+            layer.imageView.layer.shadowOpacity = selected ? 0.12 : 0
+            layer.imageView.layer.shadowRadius = selected ? 5 : 0
             layer.imageView.layer.shadowOffset = .zero
         }
     }
@@ -758,15 +859,13 @@ final class GroupedCoverEditorViewController: UIViewController {
     private func showBlockingOverlay(message: String) {
         coordinator?.setProcessingMessage(message)
         navigationItem.rightBarButtonItem?.isEnabled = false
-        presetCollectionView.isUserInteractionEnabled = false
-        controlsBar.isUserInteractionEnabled = false
+        editorChrome.isUserInteractionEnabled = false
     }
 
     private func hideBlockingOverlay() {
         coordinator?.setProcessingMessage(nil)
         navigationItem.rightBarButtonItem?.isEnabled = true
-        presetCollectionView.isUserInteractionEnabled = true
-        controlsBar.isUserInteractionEnabled = true
+        editorChrome.isUserInteractionEnabled = true
     }
 
     private func buildLayout() -> CompositeBundleLayout {
@@ -852,21 +951,10 @@ final class GroupedCoverEditorViewController: UIViewController {
         }
     }
 
-    @objc private func freeformToggled() {
-        isFreeformMode = freeformSwitch.isOn
-        if !isFreeformMode {
-            applyGridLayout(animated: true)
-        } else {
-            for index in layers.indices {
-                syncTransformFromView(at: index)
-            }
-        }
-    }
-
     @objc private func decreaseGapTapped() {
         let oldGap = gridGapPoints
         gridGapPoints = CompositeLayoutEngine.clampGap(gridGapPoints - CompositeLayoutEngine.gridGapStepPoints)
-        updateGapLabel()
+        updateSpacingControls()
         if isFreeformMode {
             applyFreeformGapAdjustment(from: oldGap, animated: true)
         } else {
@@ -877,7 +965,7 @@ final class GroupedCoverEditorViewController: UIViewController {
     @objc private func increaseGapTapped() {
         let oldGap = gridGapPoints
         gridGapPoints = CompositeLayoutEngine.clampGap(gridGapPoints + CompositeLayoutEngine.gridGapStepPoints)
-        updateGapLabel()
+        updateSpacingControls()
         if isFreeformMode {
             applyFreeformGapAdjustment(from: oldGap, animated: true)
         } else {
@@ -1048,6 +1136,10 @@ final class GroupedCoverEditorViewController: UIViewController {
 
     private func selectMatrix(_ matrix: CompositeLayoutMatrix) {
         currentMatrix = matrix
+        if layoutFamily != .auto && layoutFamily != .freeform {
+            layoutFamily = matrix.family
+            syncLayoutFamilySegment()
+        }
         if !isFreeformMode {
             for index in layers.indices {
                 layers[index].item.gridIndex = min(index, matrix.cellCount - 1)
@@ -1079,8 +1171,8 @@ extension GroupedCoverEditorViewController: UICollectionViewDataSource, UICollec
 
     func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, sizeForItemAt indexPath: IndexPath) -> CGSize {
         let label = eligiblePresets[indexPath.item].label
-        let width = max(64, label.size(withAttributes: [.font: UIFont.systemFont(ofSize: 15, weight: .semibold)]).width + 28)
-        return CGSize(width: width, height: 44)
+        let width = max(56, label.size(withAttributes: [.font: UIFont.systemFont(ofSize: 14, weight: .semibold)]).width + 22)
+        return CGSize(width: width, height: 36)
     }
 }
 

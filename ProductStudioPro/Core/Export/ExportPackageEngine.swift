@@ -3,13 +3,14 @@ import UIKit
 
 struct ExportPackageContext {
     let projectName: String
-    let marketplaceProfile: MarketplaceExportProfileID
+    let exportConfiguration: ExportConfiguration
     let brandName: String
     let namingMode: ImageNamingMode
-    let jpegQuality: Double
     var imageProvider: ((CapturedProduct) -> UIImage)? = nil
     var csvColumns: [CSVExportColumn] = CSVExportColumn.packageDefault
     var metadataSnapshot: MetadataExportSnapshot? = nil
+
+    var jpegQuality: Double { exportConfiguration.jpegQuality }
 }
 
 struct ExportPackageImageResult {
@@ -28,9 +29,8 @@ enum ExportPackageEngine {
     ) -> URL? {
         guard !products.isEmpty else { return nil }
 
-        let profile = MarketplaceExportProfile.profile(for: context.marketplaceProfile)
         let exportDate = Date()
-        let quality = max(profile.minimumJPEGQuality, min(1.0, context.jpegQuality))
+        let quality = context.jpegQuality
 
         var zipEntries: [ZipExporter.Entry] = []
         var csvRows: [CSVExportRowContext] = []
@@ -38,7 +38,6 @@ enum ExportPackageEngine {
         for product in products {
             guard let packaged = packageImage(
                 for: product,
-                profile: profile,
                 context: context,
                 quality: quality,
                 exportDate: exportDate
@@ -56,7 +55,7 @@ enum ExportPackageEngine {
 
         let manifest = ManifestGenerator.generate(
             projectName: context.projectName,
-            profile: profile,
+            configuration: context.exportConfiguration,
             products: products,
             exportDate: exportDate
         )
@@ -72,30 +71,29 @@ enum ExportPackageEngine {
 
     private static func packageImage(
         for product: CapturedProduct,
-        profile: MarketplaceExportProfile,
         context: ExportPackageContext,
         quality: Double,
         exportDate: Date
     ) -> ExportPackageImageResult? {
         let source = context.imageProvider?(product) ?? QueueImageResolver.processedDisplay(for: product)
         guard ImageProcessor.isValidExportBitmap(source) else { return nil }
-        let optimized = optimizedImage(source, profile: profile)
-        guard let data = imageData(for: optimized, format: profile.format, quality: quality) else { return nil }
+        guard let data = imageData(for: source, format: .jpg, quality: quality) else { return nil }
 
-        let filename = product.filename(for: context.namingMode, format: profile.format)
+        let filename = product.filename(for: context.namingMode, format: .jpg)
         let archivePath = "\(ZipExporter.imagesFolderName)/\(filename)"
-        let width = max(1, Int(round(optimized.size.width * optimized.scale)))
-        let height = max(1, Int(round(optimized.size.height * optimized.scale)))
+        let width = max(1, Int(round(source.size.width * source.scale)))
+        let height = max(1, Int(round(source.size.height * source.scale)))
 
         let row = CSVExportRowContext(
             product: product,
             namingMode: context.namingMode,
-            format: profile.format,
+            format: .jpg,
             archivePath: archivePath,
             byteCount: data.count,
             exportWidth: width,
             exportHeight: height,
-            marketplaceProfile: profile.id,
+            marketplaceProfile: .custom,
+            exportPresetName: context.exportConfiguration.resolutionPreset.displayName,
             brandName: context.brandName,
             exportDate: exportDate
         )
@@ -110,6 +108,78 @@ enum ExportPackageEngine {
             exportHeight: height,
             rowContext: enrichedRow
         )
+    }
+
+    /// Packages an already-rendered export bitmap — used by sequential ZIP export.
+    static func packageRenderedImage(
+        product: CapturedProduct,
+        image: UIImage,
+        context: ExportPackageContext,
+        quality: Double,
+        exportDate: Date = Date()
+    ) -> ExportPackageImageResult? {
+        guard ImageProcessor.isValidExportBitmap(image) else { return nil }
+        guard let data = imageData(for: image, format: .jpg, quality: quality) else { return nil }
+
+        let filename = product.filename(for: context.namingMode, format: .jpg)
+        let archivePath = "\(ZipExporter.imagesFolderName)/\(filename)"
+        let width = max(1, Int(round(image.size.width * image.scale)))
+        let height = max(1, Int(round(image.size.height * image.scale)))
+
+        let row = CSVExportRowContext(
+            product: product,
+            namingMode: context.namingMode,
+            format: .jpg,
+            archivePath: archivePath,
+            byteCount: data.count,
+            exportWidth: width,
+            exportHeight: height,
+            marketplaceProfile: .custom,
+            exportPresetName: context.exportConfiguration.resolutionPreset.displayName,
+            brandName: context.brandName,
+            exportDate: exportDate
+        )
+        let enrichedRow = context.metadataSnapshot.map {
+            CSVExporter.rowContext(row, snapshot: $0)
+        } ?? row
+
+        return ExportPackageImageResult(
+            archivePath: archivePath,
+            data: data,
+            exportWidth: width,
+            exportHeight: height,
+            rowContext: enrichedRow
+        )
+    }
+
+    static func finalizePackage(
+        products: [CapturedProduct],
+        zipEntries: [ZipExporter.Entry],
+        csvRows: [CSVExportRowContext],
+        context: ExportPackageContext,
+        exportDate: Date = Date()
+    ) -> URL? {
+        guard !zipEntries.isEmpty else { return nil }
+
+        var entries = zipEntries
+        if let csvData = CSVExporter.csvData(rows: csvRows, columns: context.csvColumns) {
+            entries.append(.init(archivePath: CSVExporter.packageFilename, data: csvData))
+        }
+
+        let manifest = ManifestGenerator.generate(
+            projectName: context.projectName,
+            configuration: context.exportConfiguration,
+            products: products,
+            exportDate: exportDate
+        )
+        if let manifestData = ManifestGenerator.jsonData(for: manifest) {
+            entries.append(.init(archivePath: ZipExporter.manifestFilename, data: manifestData))
+        }
+
+        let zipName = ZipExporter.legacyExportZipFilename(productCount: products.count)
+        let zipURL = FileManager.default.temporaryDirectory.appendingPathComponent(zipName)
+        guard ZipExporter.makePackageZip(entries: entries, zipDestination: zipURL) else { return nil }
+        return zipURL
     }
 
     private static func optimizedImage(_ image: UIImage, profile: MarketplaceExportProfile) -> UIImage {

@@ -97,7 +97,9 @@ enum DS {
         static let pressScaleCompact: CGFloat = 0.88
         static let pressScaleIcon: CGFloat = 0.84
         /// How long to keep the press visual before running navigation / sheet actions.
-        static let tapActionDelayNanoseconds: UInt64 = 110_000_000
+        /// Unused — previously delayed every `TapFeedback` action by 110ms (felt like missed taps).
+        /// Kept for reference; do not reintroduce artificial action delays.
+        static let tapActionDelayNanoseconds: UInt64 = 0
         static let pressSpring = Animation.spring(response: 0.22, dampingFraction: 0.62)
         static let pressSpringSoft = Animation.spring(response: 0.20, dampingFraction: 0.78)
         static let disabledOpacity: Double = 0.38

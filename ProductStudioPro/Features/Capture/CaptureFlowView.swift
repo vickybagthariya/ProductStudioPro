@@ -144,6 +144,7 @@ struct CaptureFlowView: View {
                 subtitle: screenSubtitle,
                 queueCount: session.products.count,
                 onBack: handleBack,
+                onHome: { session.goHome() },
                 onQueue: { session.navigationPath.append(AppRoute.queue) },
                 scrollDismissesKeyboardInteractively: showManualUPCEntry
                     || ((session.currentImage != nil || session.isAwaitingMultiAngleName)
@@ -303,11 +304,6 @@ struct CaptureFlowView: View {
                 }
                 .transition(PSDesignMotion.scaleFade)
             }
-
-            SecondaryButton("Review Queue", systemImage: PSDesignIcons.queue) {
-                session.navigationPath.append(AppRoute.queue)
-            }
-            .accessibilityHint("Review captured products before export")
         }
     }
 
@@ -326,6 +322,23 @@ struct CaptureFlowView: View {
                     isMultiAngle: session.multiAngleEnabled,
                     currentAngleLabel: session.currentAngleLabel,
                     onCapture: retakeOrCapturePhoto
+                )
+            }
+
+            if session.shouldShowSoftPhotoWarning {
+                CaptureSoftPhotoWarning(
+                    onRetake: {
+                        if session.currentImage == nil, session.multiAngleEnabled {
+                            session.restoreLastMultiAngleShotForRetake()
+                        }
+                        retakeOrCapturePhoto()
+                    },
+                    onUseAnyway: {
+                        session.acknowledgeSoftPhotoWarning()
+                        if shouldOfferContinuousCapture {
+                            scheduleAutoOpenCamera(after: 0.35)
+                        }
+                    }
                 )
             }
 
@@ -567,10 +580,33 @@ struct CaptureFlowView: View {
     }
 
     private func handleCameraCapture(_ image: UIImage) {
+        session.pendingSourceMasterImage = image
         let capped = ImageProcessor.downsampleIfNeededForImportPipeline(
             image,
             maxLongEdgePixels: ImageProcessingLimits.cameraOriginalMaxLongEdge
         )
+        session.beginPendingCaptureQualityAnalysis(
+            analysisImage: capped,
+            source: .systemCamera
+        )
+        #if DEBUG
+        let captureID = CaptureForensics.recordPickerOriginal(
+            image,
+            source: "CaptureFlowView.handleCameraCapture"
+        )
+        CaptureForensics.recordAfterImportCap(
+            before: image,
+            after: capped,
+            maxLongEdge: ImageProcessingLimits.cameraOriginalMaxLongEdge,
+            source: "CaptureFlowView.handleCameraCapture"
+        )
+        CaptureSharpnessCalibration.recordCapture(
+            captureID: captureID,
+            pickerOriginal: image,
+            importCapImage: capped,
+            source: "PickerOriginal"
+        )
+        #endif
         session.currentImage = capped
         pendingAfterCameraWorkItem?.cancel()
         let work = DispatchWorkItem {
@@ -587,11 +623,31 @@ struct CaptureFlowView: View {
         if !showNativeCamera { work.perform() }
     }
 
+    private func scheduleAutoOpenCameraAfterQualityCheck() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+            guard shouldOfferContinuousCapture else { return }
+            if session.shouldHoldBatchAutoOpenForSoftWarning { return }
+            if session.pendingCaptureQuality == nil, session.currentImage != nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                    guard shouldOfferContinuousCapture else { return }
+                    if session.shouldHoldBatchAutoOpenForSoftWarning { return }
+                    scheduleAutoOpenCamera(after: 0)
+                }
+                return
+            }
+            scheduleAutoOpenCamera(after: 0)
+        }
+    }
+
     private func scheduleAutoOpenCamera(after delay: TimeInterval) {
         guard activeMode == .batch, session.batchAutoOpenCamera, !batchContinuousPaused else { return }
         pendingAutoOpenCamera = true
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
             guard pendingAutoOpenCamera, activeMode == .batch, session.batchAutoOpenCamera, !batchContinuousPaused else { return }
+            if session.shouldHoldBatchAutoOpenForSoftWarning {
+                pendingAutoOpenCamera = false
+                return
+            }
             guard canPresentBlockingUI else {
                 autoOpenRetryCount += 1
                 if autoOpenRetryCount < 12 {
@@ -853,7 +909,7 @@ struct CaptureFlowView: View {
                     try? await Task.sleep(nanoseconds: 600_000_000)
                     await MainActor.run {
                         withAnimation { showAddedToast = false }
-                        if shouldOfferContinuousCapture { scheduleAutoOpenCamera(after: 0.45) }
+                        if shouldOfferContinuousCapture { scheduleAutoOpenCameraAfterQualityCheck() }
                     }
                 }
             } else {
@@ -948,6 +1004,9 @@ struct CaptureFlowView: View {
 
     private func queueMultiAngleSet(_ cleaned: String, action: CaptureSessionStore.DuplicateQueueAction) {
         guard !cleaned.isEmpty, !queueInFlight else { return }
+        if session.shouldShowSoftPhotoWarning {
+            session.acknowledgeSoftPhotoWarning()
+        }
         activeOverlay = nil
         queueInFlight = true
         session.currentUPC = cleaned
@@ -1007,6 +1066,9 @@ struct CaptureFlowView: View {
             return
         }
         guard !cleaned.isEmpty, !queueInFlight else { return }
+        if session.shouldShowSoftPhotoWarning {
+            session.acknowledgeSoftPhotoWarning()
+        }
         activeOverlay = nil
         queueInFlight = true
         session.currentUPC = cleaned

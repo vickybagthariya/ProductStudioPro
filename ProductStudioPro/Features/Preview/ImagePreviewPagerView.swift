@@ -23,8 +23,6 @@ private struct PreviewEditSnapshot {
     let panelPhotoFilterIntensity: Double
     let panelAdjustAutoEnhance: Bool
     let panelToneAdjustments: ManualToneAdjustments
-    let panelCutoutFeather: Double
-    let panelCutoutBrushMaskData: Data?
     let panelStudioShadow: SoftSyntheticShadowSettings
     let panelSuppressBrandMark: Bool
     /// Display preview at snapshot time (may include filters on raster).
@@ -33,6 +31,9 @@ private struct PreviewEditSnapshot {
     let draftRasterBaseJPEG: Data?
     let draftIsRasterEdit: Bool
     let draftSourceProductID: UUID?
+    /// Committed loupe overlays at snapshot time (Undo/Redo across Loupe Done).
+    let loupeLayoutData: Data?
+    let loupeProductID: UUID?
 }
 
 private enum PreviewMarkupConflictKind {
@@ -94,6 +95,7 @@ struct ImagePreviewPagerView: View {
     @State private var draftSourceProductID: UUID?
     @State private var panelPolishEnabled = true
     @State private var aiPolishEnhanceApplied = false
+    @State private var enhanceResultBanner: PreviewEnhanceResultBanner?
     @State private var panelMode: PhotoEnhancementMode = CatalogProcessingBaseline.mode
     @State private var panelStrength: StudioAIStrength = CatalogProcessingBaseline.strength
     @State private var panelFillRatio: Double = 0.95
@@ -113,8 +115,6 @@ struct ImagePreviewPagerView: View {
     @State private var panelPhotoFilterIntensity: Double = 1.0
     @State private var panelAdjustAutoEnhance = false
     @State private var panelToneAdjustments: ManualToneAdjustments = .neutral
-    @State private var panelCutoutFeather: Double = 0.35
-    @State private var panelCutoutBrushMaskData: Data?
     @State private var panelStudioShadow: SoftSyntheticShadowSettings = .off
     @State private var panelHistogram: ExposureHistogramSnapshot?
     @State private var straightenCommitBaseline: Double?
@@ -133,6 +133,7 @@ struct ImagePreviewPagerView: View {
     @State private var isRenderingDraft = false
     @State private var isApplying = false
     @State private var showAppliedToast = false
+    @State private var appliedToastMessage = "Applied"
     @State private var renderTask: Task<Void, Never>?
     @State private var liveRenderTask: Task<Void, Never>?
 
@@ -142,10 +143,16 @@ struct ImagePreviewPagerView: View {
     @State private var previewRenameText = ""
     @State private var pendingNavigationIndex: Int?
     @State private var showGradientEditorSheet = false
+    @State private var showAspectSheet = false
+    @State private var showToneAdjustSheet = false
     @State private var showPreviewShareDialog = false
+    @State private var previewExportConfiguration = ExportConfiguration.productionDefault
     @State private var showShareUnsavedOptions = false
     @State private var pendingPreviewCSVAsk: PreviewShareCSVAsk?
     @State private var showMarkupEditor = false
+    /// Snapshot for Markup cover — set immediately on open; may upgrade after async disk reload.
+    @State private var markupBaseImage: UIImage?
+    @State private var processedImageReloadGeneration: UInt = 0
     /// Markup save produced a full bitmap; filter-only tweaks apply on top until canvas/background changes.
     @State private var draftIsRasterEdit = false
     /// Unfiltered Markup merge; photo filters always tune from this, not the last filtered bitmap.
@@ -176,7 +183,11 @@ struct ImagePreviewPagerView: View {
     @State private var matchProductColorsFailureClearTask: Task<Void, Never>?
     @State private var previewEditLift: CGFloat = 0
     @State private var showFullScreenZoom = false
+    @State private var showLoupeEditor = false
+    @State private var loupeEditorBaseImage: UIImage?
     @State private var showPhotoInfoSheet = false
+    @State private var showMetadataEditor = false
+    @State private var metadataEditorRefreshID = UUID()
     @State private var showDeleteConfirmAlert = false
     @State private var previewZoomScale: CGFloat = 1
     @State private var pinchMagnificationAnchor: CGFloat = 1
@@ -229,17 +240,29 @@ struct ImagePreviewPagerView: View {
         previewBottomSheetOpen
     }
 
-    /// Pinned Format Background or slide-up Edit & Polish — hides canvas overlay hints.
+    /// Edit / Background / Aspect sheets — hides canvas overlay hints and filmstrip.
     private var previewBottomSheetOpen: Bool {
-        showEditPolishSheet || showGradientEditorSheet
+        showEditPolishSheet || showGradientEditorSheet || showAspectSheet
+    }
+
+    private var selectedPrimaryTool: PreviewPrimaryTool? {
+        if showEditPolishSheet { return .edit }
+        if showGradientEditorSheet { return .background }
+        if showAspectSheet { return .aspect }
+        if showMarkupEditor { return .markup }
+        if showPhotoInfoSheet { return .info }
+        return nil
     }
 
     /// Slide-up / full-screen tool panels — auto-hide the top icon tray.
     private var previewTopToolbarObscured: Bool {
         showEditPolishSheet
             || showGradientEditorSheet
+            || showAspectSheet
             || showMarkupEditor
             || showCustomCanvasSizeSheet
+            || showToneAdjustSheet
+            || showPhotoInfoSheet
             || showGroupedCoverEditor
             || showImageBackgroundVisualEditor
     }
@@ -355,7 +378,7 @@ struct ImagePreviewPagerView: View {
         if showAppliedToast {
             VStack {
                 Spacer()
-                Label("Applied", systemImage: "checkmark.circle.fill")
+                Label(appliedToastMessage, systemImage: "checkmark.circle.fill")
                     .font(DS.TypeScale.bodyEmphasis)
                     .foregroundStyle(DSPhotoOverlay.primaryText)
                     .padding(.horizontal, 16)
@@ -369,10 +392,20 @@ struct ImagePreviewPagerView: View {
         }
     }
 
+    private func presentPreviewToast(_ message: String) {
+        appliedToastMessage = message
+        withAnimation(.spring(response: 0.30, dampingFraction: 0.75)) { showAppliedToast = true }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.05) {
+            withAnimation(.easeInOut(duration: 0.18)) { showAppliedToast = false }
+        }
+    }
+
     private func updatePreviewEditLift() {
         let screenH = UIScreen.main.bounds.height
         let lift: CGFloat = {
-            if showEditPolishSheet || showGradientEditorSheet { return -(screenH * 0.26) }
+            if showEditPolishSheet || showGradientEditorSheet || showAspectSheet {
+                return -(screenH * 0.26)
+            }
             return 0
         }()
         withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) {
@@ -435,22 +468,17 @@ struct ImagePreviewPagerView: View {
                             onSelect: { requestNavigation(to: $0) }
                         )
                         PhotosLibraryActionBar(
-                            onShare: {
-                                if hasPendingChanges { showShareUnsavedOptions = true }
-                                else { showPreviewShareDialog = true }
-                            },
-                            onEnhance: { applyAIPolishEnhancement() },
                             onEdit: { openEditPolishPanel() },
                             onBackground: { openFormatBackgroundPanel() },
-                            onMarkup: { showMarkupEditor = true },
+                            onAspect: { openAspectPanel() },
+                            onMarkup: { openMarkupEditor() },
                             onInfo: {
                                 guard let product = currentProduct else { return }
                                 openPreviewPhotoInfoSheet(from: product)
                             },
                             onDelete: { showDeleteConfirmAlert = true },
-                            polishEnabled: aiPolishEnhanceApplied,
-                            isEnhanceProcessing: isRenderingDraft && aiPolishEnhanceApplied,
-                            deleteEnabled: currentProduct != nil
+                            selectedTool: selectedPrimaryTool,
+                            deleteEnabled: currentProduct != nil && !isApplying
                         )
                     }
                 }
@@ -499,6 +527,11 @@ struct ImagePreviewPagerView: View {
                     formatBackgroundSessionBaseline = nil
                 }
             }
+            .onChange(of: showAspectSheet) { _, _ in
+                updatePreviewEditLift()
+                resetPreviewZoom()
+                syncMagicPreviewOverlay()
+            }
             .onChange(of: showImageBackgroundVisualEditor) { _, isOpen in
                 updatePreviewEditLift()
                 if !isOpen {
@@ -513,14 +546,24 @@ struct ImagePreviewPagerView: View {
             }
             .onChange(of: editingAdjustmentState) { _, _ in handleAdjustmentStateChange() }
             .onAppear {
+                #if DEBUG
+                let t0 = InteractionTapTiming.begin("Preview.onAppear")
+                #endif
                 selectedIndex = min(max(0, initialIndex), max(0, session.products.count - 1))
-                if !session.products.isEmpty {
-                    let idx = min(max(0, selectedIndex), session.products.count - 1)
-                    session.ensureProcessedImageInMemory(productID: session.products[idx].id)
-                }
                 resetPreviewZoom()
                 resetPanelFromCurrentProduct()
                 session.setPreviewPanelOpen(true)
+                #if DEBUG
+                if selectedIndex < session.products.count {
+                    let productID = session.products[selectedIndex].id
+                    session.repairImagePipelineLineageIfNeeded(for: productID)
+                    if let product = session.products.first(where: { $0.id == productID }) {
+                        HighResLineage.log(.previewOpen, product: product)
+                    }
+                }
+                InteractionTapTiming.end(t0, note: "chrome ready (async image reload may follow)")
+                #endif
+                reloadProcessedImageIfNeeded(for: selectedIndex)
             }
             .onDisappear {
                 resetPreviewZoom()
@@ -569,25 +612,25 @@ struct ImagePreviewPagerView: View {
         let symbolSize: CGFloat
 
         static let regular = PreviewTopToolbarMetrics(
-            iconSpacing: 4,
-            trackPaddingH: 14,
-            trackPaddingV: 9,
-            iconSide: 38,
-            symbolSize: 17
-        )
-        static let compact = PreviewTopToolbarMetrics(
             iconSpacing: 2,
             trackPaddingH: 12,
             trackPaddingV: 8,
-            iconSide: 34,
+            iconSide: 36,
             symbolSize: 16
+        )
+        static let compact = PreviewTopToolbarMetrics(
+            iconSpacing: 1,
+            trackPaddingH: 10,
+            trackPaddingV: 7,
+            iconSide: 32,
+            symbolSize: 15
         )
         static let tight = PreviewTopToolbarMetrics(
             iconSpacing: 0,
-            trackPaddingH: 10,
-            trackPaddingV: 7,
+            trackPaddingH: 8,
+            trackPaddingV: 6,
             iconSide: 30,
-            symbolSize: 15
+            symbolSize: 14
         )
     }
 
@@ -637,7 +680,7 @@ struct ImagePreviewPagerView: View {
     private func previewToolbarOverflowMenu(metrics: PreviewTopToolbarMetrics) -> some View {
         DSDropdownActionMenu(
             label: {
-                previewToolbarIconLabel("ellipsis", metrics: metrics)
+                previewToolbarIconLabel(PSDesignIcons.more, metrics: metrics)
             },
             items: previewToolbarOverflowItems,
             isEnabled: currentProduct != nil
@@ -647,15 +690,22 @@ struct ImagePreviewPagerView: View {
     }
 
     private var previewToolbarOverflowItems: [DSDropdownActionItem] {
-        // Reset / Share live on dedicated tray buttons — keep More for less-frequent tools.
         var items: [DSDropdownActionItem] = [
+            .action("share", "Share", systemImage: PSDesignIcons.share),
+            .action(
+                "enhance",
+                aiPolishEnhanceApplied ? "Enhanced" : "Enhance",
+                systemImage: PSDesignIcons.polish,
+                isSelected: aiPolishEnhanceApplied
+            ),
+            .action("duplicate", "Save as Duplicate", systemImage: PSDesignIcons.duplicate),
+            .divider("overflow-divider-finish"),
             .action("rename", "Edit Name"),
+            .action("metadata", "Edit Metadata", systemImage: "square.and.pencil"),
             .action("defringe", "Fix edges (de-fringe)"),
-            .divider("overflow-divider-1"),
             .action("standard-clean", "Standard Clean"),
         ]
         if session.brandMarkEnabled {
-            items.append(.divider("overflow-brand-mark-divider"))
             items.append(.action(
                 "hide-brand-mark",
                 "Hide Brand Mark",
@@ -663,8 +713,14 @@ struct ImagePreviewPagerView: View {
                 isSelected: panelSuppressBrandMark
             ))
         }
-        items.append(.divider("overflow-divider-3"))
-        items.append(.action("replace", "Replace"))
+        items.append(.divider("overflow-divider-manage"))
+        items.append(.action(
+            "reset",
+            "Reset to Original",
+            systemImage: PSDesignIcons.reset,
+            isDisabled: !previewResetEnabled
+        ))
+        items.append(.action("replace", "Replace Photo", systemImage: "camera"))
         if currentProduct?.upscaled == true {
             items.append(.action("descale", "Remove upscale (descale)"))
         }
@@ -681,12 +737,26 @@ struct ImagePreviewPagerView: View {
 
     private func handlePreviewToolbarOverflowAction(_ item: DSDropdownActionItem) {
         switch item.id {
+        case "share":
+            if hasPendingChanges { showShareUnsavedOptions = true }
+            else {
+                previewExportConfiguration = session.exportDefaults
+                showPreviewShareDialog = true
+            }
+        case "enhance":
+            applyAIPolishEnhancement()
+        case "duplicate":
+            saveAsDuplicateFromEditPanel()
         case "rename": startPreviewRename()
+        case "metadata":
+            showMetadataEditor = true
         case "defringe":
             if let p = currentProduct { previewApplyDefringeSharpen(to: p) }
         case "standard-clean": previewQueueQuickApply(mode: .standardClean, strength: CatalogProcessingBaseline.strength)
         case "hide-brand-mark":
             previewToggleHideBrandMark()
+        case "reset":
+            previewResetToSession()
         case "replace": previewStartReplace()
         case "descale":
             if let p = currentProduct {
@@ -734,6 +804,7 @@ struct ImagePreviewPagerView: View {
         if product.photoFilter != .none { return true }
         if product.adjustAutoEnhance { return true }
         if product.upscaled { return true }
+        if product.hasLoupes { return true }
         let fillKey = beforeCompareFillFingerprint(product.resolvedBackgroundFillSpec)
         let whiteKey = beforeCompareFillFingerprint(.catalogWhite)
         if fillKey != whiteKey { return true }
@@ -767,8 +838,6 @@ struct ImagePreviewPagerView: View {
         guard abs(panelPhotoFilterIntensity - product.photoFilterIntensity) < 0.001 else { return false }
         guard panelAdjustAutoEnhance == product.adjustAutoEnhance else { return false }
         guard panelToneAdjustments == product.toneAdjustments else { return false }
-        guard abs(panelCutoutFeather - product.cutoutFeather) < 0.001 else { return false }
-        guard panelCutoutBrushMaskData == product.cutoutBrushMaskData else { return false }
         guard panelStudioShadow == product.studioShadow else { return false }
         guard panelSuppressBrandMark == product.suppressBrandMark else { return false }
         // Compare content fingerprints — GradientColorStop.id regenerates in normalizeStops and breaks Equatable.
@@ -780,21 +849,6 @@ struct ImagePreviewPagerView: View {
         guard let product = currentProduct else { return false }
         // Do not grey-out during Apply — that looked "inverted" (altered yet untappable).
         return previewImageIsAltered(from: product)
-    }
-
-    @ViewBuilder
-    private func previewToolbarResetButton(metrics: PreviewTopToolbarMetrics) -> some View {
-        let enabled = previewResetEnabled
-        FeedbackIconButton(
-            systemName: "arrow.counterclockwise",
-            side: metrics.iconSide,
-            symbolSize: metrics.symbolSize,
-            isEnabled: enabled,
-            accessibilityLabel: enabled ? "Reset to original" : "Reset unavailable — photo not altered",
-            action: {
-                previewResetToSession()
-            }
-        )
     }
 
     @ViewBuilder
@@ -838,6 +892,17 @@ struct ImagePreviewPagerView: View {
 
                 Spacer(minLength: metrics.iconSpacing)
 
+                FeedbackIconButton(
+                    systemName: PSDesignIcons.reset,
+                    side: metrics.iconSide,
+                    symbolSize: metrics.symbolSize,
+                    isEnabled: previewResetEnabled,
+                    accessibilityLabel: "Reset to Original",
+                    action: previewResetToSession
+                )
+
+                Spacer(minLength: metrics.iconSpacing)
+
                 if canEditGroupedCover {
                     FeedbackIconButton(
                         systemName: "square.grid.2x2",
@@ -854,27 +919,23 @@ struct ImagePreviewPagerView: View {
 
                 Spacer(minLength: metrics.iconSpacing)
 
-                previewToolbarOverflowMenu(metrics: metrics)
-
-                Spacer(minLength: metrics.iconSpacing)
-
-                previewToolbarResetButton(metrics: metrics)
-
-                Spacer(minLength: metrics.iconSpacing)
-
                 FeedbackIconButton(
-                    systemName: "plus.square.on.square",
+                    systemName: PSDesignIcons.loupe,
                     side: metrics.iconSide,
                     symbolSize: metrics.symbolSize,
-                    isEnabled: !isRenderingDraft && !isApplying && currentProduct != nil,
-                    accessibilityLabel: "Save as duplicate",
-                    action: saveAsDuplicateFromEditPanel
+                    isEnabled: currentProduct != nil && !isApplying,
+                    accessibilityLabel: "Edit Loupe",
+                    action: openLoupeEditor
                 )
 
                 Spacer(minLength: metrics.iconSpacing)
 
+                previewToolbarOverflowMenu(metrics: metrics)
+
+                Spacer(minLength: metrics.iconSpacing)
+
                 FeedbackIconButton(
-                    systemName: "arrow.up.left.and.arrow.down.right",
+                    systemName: PSDesignIcons.fullscreen,
                     side: metrics.iconSide,
                     symbolSize: metrics.symbolSize,
                     isEnabled: currentProduct != nil,
@@ -921,6 +982,9 @@ struct ImagePreviewPagerView: View {
         InteractionHaptics.tap(vibrate: session.vibrateEnabled)
         straightenRenderTask?.cancel()
         cancelDraftRender()
+        if let product = currentProduct {
+            StylePreviewCacheRevisionStore.shared.invalidate(productID: product.id, reason: "discard preview edits")
+        }
         resetPanelFromCurrentProduct()
         resetPreviewZoom()
         if showGradientEditorSheet {
@@ -992,40 +1056,56 @@ struct ImagePreviewPagerView: View {
         previewPagerNavShell
             .withInteractionFeedback()
             .sheet(isPresented: $showEditPolishSheet) {
-                ScrollView {
-                    previewEditPolishSheet
-                        .padding(.top, 18)
-                        .padding(.bottom, 28)
-                }
-                .scrollDismissesKeyboard(.interactively)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-                .background(DS.ColorToken.background)
+                previewEditPolishSheet
             }
             .sheet(isPresented: $showGradientEditorSheet) {
-                ScrollView {
-                    previewFormatBackgroundSheet
-                        .padding(.top, 18)
-                        .padding(.bottom, 28)
-                }
-                .scrollDismissesKeyboard(.interactively)
-                .presentationDetents(formatBackgroundPresentationDetents, selection: $formatBackgroundSheetDetent)
-                .presentationDragIndicator(.visible)
-                .background(DS.ColorToken.background)
-                .interactiveDismissDisabled(formatBackgroundSessionHasEdits || showImageBackgroundSheet || showImageBackgroundVisualEditor)
-                .onChange(of: showImageBackgroundSheet) { _, isOpen in
-                    if isOpen {
-                        formatBackgroundSheetDetent = .medium
-                        prepareDraftBackgroundCutoutIfNeeded()
-                    }
-                }
+                previewFormatBackgroundSheet
+            }
+            .sheet(isPresented: $showAspectSheet) {
+                PreviewAspectSheet(
+                    currentWidth: panelCanvasWidth,
+                    currentHeight: panelCanvasHeight,
+                    fillRatio: $panelFillRatio,
+                    effectiveFillRatio: currentProduct.map { canvasEffectiveFill(for: $0) },
+                    isDraggingFill: $isDraggingFill,
+                    onOriginalAspect: { applyOriginalAspectCanvasPreset() },
+                    onSelectPreset: { width, height in applyExportCanvasPreset(width: width, height: height) },
+                    onCustom: {
+                        presentToolSheetAfterDismissingAspect { openCustomCanvasSizeSheet() }
+                    },
+                    onFillEditingChanged: { editing in
+                        if editing {
+                            if fillCommitBaseline == nil {
+                                fillCommitBaseline = panelFillRatio
+                            }
+                        } else {
+                            let revert = fillCommitBaseline ?? panelFillRatio
+                            fillCommitBaseline = nil
+                            guardedFullReprocess(
+                                revert: { panelFillRatio = revert },
+                                apply: { scheduleGeometryPreview(quality: .standard) }
+                            )
+                        }
+                    },
+                    onFillChangedWhileDragging: {
+                        scheduleGeometryPreview(quality: .interactive)
+                    },
+                    onDismiss: { showAspectSheet = false }
+                )
             }
             .sheet(isPresented: $showCustomCanvasSizeSheet) {
-                customCanvasSizeSheet
-                    .scrollDismissesKeyboard(.interactively)
-                    .presentationDetents([.height(320), .medium])
-                    .presentationDragIndicator(.visible)
-                    .background(DS.ColorToken.background)
+                NavigationStack {
+                    customCanvasSizeSheet
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Cancel") { showCustomCanvasSizeSheet = false }
+                            }
+                        }
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .presentationDetents([.height(340), .medium])
+                .presentationDragIndicator(.visible)
+                .background(DS.ColorToken.groupedBackground)
             }
             .sheet(isPresented: $showPhotoInfoSheet) {
                 if let product = currentProduct {
@@ -1036,11 +1116,27 @@ struct ImagePreviewPagerView: View {
                         queueIndex: selectedIndex,
                         queueTotal: session.products.count,
                         showsLivePreviewDraft: hasPendingChanges && draftSourceProductID == product.id && draftPreviewImage != nil,
-                        exportJPEGQuality: session.compressBeforeShare ? session.jpegQuality : 1.0,
+                        exportJPEGQuality: session.exportDefaults.jpegQuality,
                         liveCanvasWidth: hasPendingChanges ? panelCanvasWidth : nil,
-                        liveCanvasHeight: hasPendingChanges ? panelCanvasHeight : nil
+                        liveCanvasHeight: hasPendingChanges ? panelCanvasHeight : nil,
+                        productMetadata: session.metadataManager.productMetadata(forCapturedProductID: product.id),
+                        onEditMetadata: {
+                            showPhotoInfoSheet = false
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                                showMetadataEditor = true
+                            }
+                        }
                     )
+                    .id(metadataEditorRefreshID)
                     .presentationBackgroundInteraction(.enabled(upThrough: .large))
+                }
+            }
+            .sheet(isPresented: $showMetadataEditor) {
+                if let product = currentProduct {
+                    ProductMetadataEditorView(productID: product.id) {
+                        metadataEditorRefreshID = UUID()
+                    }
+                    .environmentObject(session)
                 }
             }
             #if DEBUG
@@ -1083,47 +1179,6 @@ struct ImagePreviewPagerView: View {
                 }
             } message: {
                 Text(postShareRemovalCandidates.count <= 1 ? "Remove the shared photo from this session’s queue? Files you saved elsewhere are not affected." : "Remove \(postShareRemovalCandidates.count) shared photos from this session’s queue? Files you saved elsewhere are not affected.")
-            }
-            .sheet(isPresented: $showPreviewShareDialog) {
-                ExportShareOptionsSheet(
-                    title: "Share this image",
-                    message: hasPendingChanges && draftPreviewImage != nil && draftSourceProductID == currentProduct?.id
-                        ? "Uses the live preview on screen. Recommended: JPG for one photo, ZIP to bundle files."
-                        : "Uses the last applied queue pixels. Recommended: JPG for one photo, ZIP to bundle files.",
-                    isSingleImage: true,
-                    onZip: {
-                        runPreviewShare(includeImages: true, includeCSV: true, format: .jpg, asZip: true)
-                    },
-                    onJPG: { pendingPreviewCSVAsk = .jpg },
-                    onPNG: { pendingPreviewCSVAsk = .png },
-                    onCSV: { runPreviewShare(includeImages: false, includeCSV: true) }
-                )
-            }
-            .alert("Include CSV manifest?", isPresented: previewCSVAskPresented) {
-                Button("Image + CSV") {
-                    guard let ask = pendingPreviewCSVAsk else { return }
-                    runPreviewShare(includeImages: true, includeCSV: true, format: ask.format)
-                    pendingPreviewCSVAsk = nil
-                }
-                Button("Image only") {
-                    guard let ask = pendingPreviewCSVAsk else { return }
-                    runPreviewShare(includeImages: true, includeCSV: false, format: ask.format)
-                    pendingPreviewCSVAsk = nil
-                }
-                Button("Cancel", role: .cancel) { pendingPreviewCSVAsk = nil }
-            } message: {
-                Text(pendingPreviewCSVAsk == .png
-                     ? "PNG keeps transparency for cutouts. Add a CSV inventory row?"
-                     : "Add a CSV inventory row alongside the JPG?")
-            }
-            .confirmationDialog("Share with unsaved preview edits?", isPresented: $showShareUnsavedOptions, titleVisibility: .visible) {
-                Button("Share original (unprocessed)") { sharePreviewOriginalUnprocessed() }
-                Button("Apply changes, then share…") { applyCurrentPanelSettings(openSharePickerOnComplete: true) }
-                Button("Share live preview…") { showPreviewShareDialog = true }
-                Button("Open share sheet (JPG)") { runPreviewShare(includeImages: true, includeCSV: false, format: .jpg) }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Original uses the imported photo. Apply updates the queue first. Live preview and share sheet use what you see on screen.")
             }
             .alert("Unsaved enhancement changes", isPresented: $showPendingNavigationAlert) {
                 Button("Cancel", role: .cancel) {
@@ -1172,7 +1227,7 @@ struct ImagePreviewPagerView: View {
                         if let product = currentProduct {
                             cancelDraftRender()
                             hasPendingChanges = false
-                            session.replaceImage(for: product, with: image)
+                    session.replaceImage(for: product, with: image, qualitySource: .previewReplace)
                         }
                         showReplaceCamera = false
                     },
@@ -1193,8 +1248,77 @@ struct ImagePreviewPagerView: View {
         )
     }
 
+    @ViewBuilder
+    private func previewExportFlowModifiers<Content: View>(_ content: Content) -> some View {
+        content
+            .sheet(isPresented: $showPreviewShareDialog) {
+                if let product = currentProduct {
+                    ExportConfigurationSheet(
+                        title: "Export",
+                        products: [product],
+                        isSingleImage: true,
+                        configuration: $previewExportConfiguration,
+                        onZip: {
+                            runPreviewShare(
+                                includeImages: true,
+                                includeCSV: true,
+                                format: .jpg,
+                                asZip: true,
+                                configuration: previewExportConfiguration
+                            )
+                        },
+                        onJPG: { pendingPreviewCSVAsk = .jpg(previewExportConfiguration) },
+                        onPNG: { pendingPreviewCSVAsk = .png(previewExportConfiguration) },
+                        onCSV: {
+                            runPreviewShare(
+                                includeImages: false,
+                                includeCSV: true,
+                                configuration: previewExportConfiguration
+                            )
+                        }
+                    )
+                }
+            }
+            .alert("Include CSV manifest?", isPresented: previewCSVAskPresented) {
+                Button("Image + CSV") {
+                    guard let ask = pendingPreviewCSVAsk else { return }
+                    runPreviewShare(includeImages: true, includeCSV: true, format: ask.format, configuration: ask.configuration)
+                    pendingPreviewCSVAsk = nil
+                }
+                Button("Image only") {
+                    guard let ask = pendingPreviewCSVAsk else { return }
+                    runPreviewShare(includeImages: true, includeCSV: false, format: ask.format, configuration: ask.configuration)
+                    pendingPreviewCSVAsk = nil
+                }
+                Button("Cancel", role: .cancel) { pendingPreviewCSVAsk = nil }
+            } message: {
+                Text(pendingPreviewCSVAsk?.format == .png
+                     ? "PNG keeps transparency for cutouts. Add a CSV inventory row?"
+                     : "Add a CSV inventory row alongside the JPG?")
+            }
+            .confirmationDialog("Share with unsaved preview edits?", isPresented: $showShareUnsavedOptions, titleVisibility: .visible) {
+                Button("Share original (unprocessed)") { sharePreviewOriginalUnprocessed() }
+                Button("Apply changes, then share…") { applyCurrentPanelSettings(openSharePickerOnComplete: true) }
+                Button("Share live preview…") {
+                    previewExportConfiguration = session.exportDefaults
+                    showPreviewShareDialog = true
+                }
+                Button("Open share sheet (JPG)") {
+                    runPreviewShare(
+                        includeImages: true,
+                        includeCSV: false,
+                        format: .jpg,
+                        configuration: session.exportDefaults
+                    )
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Original uses the imported photo. Apply updates the queue first. Live preview and share sheet use what you see on screen.")
+            }
+    }
+
     var body: some View {
-        previewPagerNavigationStack
+        previewExportFlowModifiers(previewPagerNavigationStack)
             .fullScreenCover(isPresented: $showFullScreenZoom) {
                 if let product = currentProduct {
                     FullScreenZoomView(
@@ -1203,8 +1327,49 @@ struct ImagePreviewPagerView: View {
                     )
                 }
             }
+            .fullScreenCover(isPresented: $showLoupeEditor) {
+                if let product = currentProduct {
+                    Group {
+                        if let base = loupeEditorBaseImage,
+                           base !== CapturedProduct.diskBackedOriginalPlaceholder {
+                            LoupeEditorSheet(
+                                baseImage: base,
+                                initialLayout: product.loupeLayout,
+                                onSave: { layout in
+                                    if layout != product.loupeLayout {
+                                        captureUndoSnapshot()
+                                        session.setLoupeLayout(layout, for: product.id)
+                                    }
+                                    loupeEditorBaseImage = nil
+                                },
+                                onDiscard: {
+                                    loupeEditorBaseImage = nil
+                                }
+                            )
+                            .interactiveDismissDisabled(true)
+                        } else {
+                            ZStack {
+                                Color.black.opacity(0.92).ignoresSafeArea()
+                                VStack(spacing: 16) {
+                                    ProgressView()
+                                        .tint(.white)
+                                    Text("Preparing Loupe…")
+                                        .font(DS.TypeScale.caption.weight(.semibold))
+                                        .foregroundStyle(.white.opacity(0.85))
+                                    Button("Cancel") {
+                                        showLoupeEditor = false
+                                        loupeEditorBaseImage = nil
+                                    }
+                                    .foregroundStyle(DS.ColorToken.accent)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             .fullScreenCover(isPresented: $showMarkupEditor) {
-                if let base = markupEditorBaseImage() {
+                if let base = markupBaseImage,
+                   base !== CapturedProduct.diskBackedOriginalPlaceholder {
                     MarkupEditorSheet(
                         baseImage: base,
                         onSave: { merged in
@@ -1221,6 +1386,22 @@ struct ImagePreviewPagerView: View {
                         onDiscard: {}
                     )
                     .interactiveDismissDisabled(true)
+                } else {
+                    ZStack {
+                        Color.black.opacity(0.92).ignoresSafeArea()
+                        VStack(spacing: 16) {
+                            ProgressView()
+                                .tint(.white)
+                            Text("Preparing Markup…")
+                                .font(DS.TypeScale.caption.weight(.semibold))
+                                .foregroundStyle(.white.opacity(0.85))
+                            Button("Cancel") {
+                                showMarkupEditor = false
+                                markupBaseImage = nil
+                            }
+                            .foregroundStyle(DS.ColorToken.accent)
+                        }
+                    }
                 }
             }
             .fullScreenCover(isPresented: $showGroupedCoverEditor) {
@@ -1278,66 +1459,97 @@ struct ImagePreviewPagerView: View {
         }
     }
 
-    /// Image styling controls in a slide-up sheet (same pattern as gradients).
+    /// Image styling controls in a slide-up sheet.
     private var previewEditPolishSheet: some View {
-        VStack(spacing: 14) {
-            HStack {
-                Spacer(minLength: 0)
-                Button {
-                    showEditPolishSheet = false
-                } label: {
-                    Text("Done")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(DS.ColorToken.onAccent)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(DS.ColorToken.primaryButtonFill, in: Capsule())
+        NavigationStack {
+            ZStack {
+                ScrollView {
+                    expandedPreviewEditorTray
+                        .padding(.horizontal, DS.Space.screenHorizontal)
+                        .padding(.vertical, DS.Space.stack)
+                        .padding(.bottom, 28)
                 }
-                .buttonStyle(.plainPressable)
-                .accessibilityLabel("Done editing")
+                .scrollDismissesKeyboard(.interactively)
+                .background(DS.ColorToken.groupedBackground)
+
+                if let enhanceResultBanner {
+                    PreviewEnhanceResultOverlay(banner: enhanceResultBanner) {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            self.enhanceResultBanner = nil
+                        }
+                    }
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    .zIndex(20)
+                }
             }
-            .padding(.vertical, DS.Space.stack)
-
-            Text("Edit & Polish")
-                .font(DS.TypeScale.sectionTitle)
-                .foregroundStyle(DS.ColorToken.label)
-                .frame(maxWidth: .infinity)
-
-            expandedPreviewEditorTray
+            .navigationTitle("Edit")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { showEditPolishSheet = false }
+                        .fontWeight(.semibold)
+                }
+            }
+            .sheet(isPresented: $showToneAdjustSheet) {
+                ToneAdjustSheet(
+                    tones: $panelToneAdjustments,
+                    histogram: panelHistogram,
+                    onInteractive: {
+                        scheduleFilterOnlyRender(quality: .interactive)
+                    },
+                    onCommit: {
+                        scheduleFilterOnlyRender(quality: .standard)
+                    },
+                    onReset: {
+                        scheduleFilterOnlyRender(quality: .standard)
+                    }
+                )
+            }
         }
-        .padding(.horizontal, DS.Space.screenHorizontal)
-        .padding(.bottom, 12)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationBackgroundInteraction(.enabled(upThrough: .medium))
     }
 
     private var previewFormatBackgroundSheet: some View {
-        VStack(spacing: 14) {
-            HStack {
-                Button("Close") { requestFormatBackgroundLeave() }
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(DS.ColorToken.accent)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 8)
-                    .contentShape(Rectangle())
-                    .buttonStyle(.plainPressable)
-                Spacer()
-                Text("Format Background")
-                    .font(DS.TypeScale.sectionTitle)
-                    .foregroundStyle(DS.ColorToken.label)
-                Spacer()
-                Button("Done") { closeFormatBackgroundSaving() }
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(DS.ColorToken.accent)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 8)
-                    .contentShape(Rectangle())
-                    .buttonStyle(.plainPressable)
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: DS.Space.stack) {
+                    if hasPendingChanges {
+                        Text("Preview updates live. Tap Apply on the photo to save changes to the queue.")
+                            .font(DS.TypeScale.caption)
+                            .foregroundStyle(DS.ColorToken.secondaryLabel)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    gradientEditorPanel
+                }
+                .padding(.horizontal, DS.Space.screenHorizontal)
+                .padding(.vertical, DS.Space.stack)
+                .padding(.bottom, 28)
             }
-            .padding(.vertical, DS.Space.stack)
-
-            gradientEditorPanel
+            .scrollDismissesKeyboard(.interactively)
+            .background(DS.ColorToken.groupedBackground)
+            .navigationTitle("Background")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { requestFormatBackgroundLeave() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { closeFormatBackgroundSaving() }
+                        .fontWeight(.semibold)
+                }
+            }
         }
-        .padding(.horizontal, DS.Space.screenHorizontal)
-        .padding(.bottom, 12)
+        .presentationDetents(formatBackgroundPresentationDetents, selection: $formatBackgroundSheetDetent)
+        .presentationDragIndicator(.visible)
+        .interactiveDismissDisabled(formatBackgroundSessionHasEdits || showImageBackgroundSheet || showImageBackgroundVisualEditor)
+        .onChange(of: showImageBackgroundSheet) { _, isOpen in
+            if isOpen {
+                formatBackgroundSheetDetent = .medium
+                prepareDraftBackgroundCutoutIfNeeded()
+            }
+        }
     }
 
     /// Custom canvas dimensions, presented from the Aspect menu's "Custom Size…" option.
@@ -1437,13 +1649,39 @@ struct ImagePreviewPagerView: View {
     }
 
     private var expandedPreviewEditorTray: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 8) {
-                Text("Before")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(PreviewDockChrome.tertiaryLabel)
+        VStack(alignment: .leading, spacing: DS.Space.section) {
+            editCompareSection
+            editStyleSection
+            editAdjustSection
+            editGeometrySection
+
+            if session.brandMarkEnabled {
+                Toggle(isOn: $panelSuppressBrandMark) {
+                    Text("Hide Brand Mark on this photo")
+                        .font(DS.TypeScale.caption.weight(.semibold))
+                        .foregroundStyle(DS.ColorToken.label)
+                }
+                .tint(DS.ColorToken.accent)
+                .onChange(of: panelSuppressBrandMark) { _, _ in
+                    scheduleFilterOnlyRender()
+                }
+            }
+        }
+    }
+
+    private var editCompareSection: some View {
+        VStack(alignment: .leading, spacing: DS.Space.tight) {
+            Text("Compare")
+                .font(DS.TypeScale.caption.weight(.semibold))
+                .foregroundStyle(DS.ColorToken.secondaryLabel)
+                .textCase(.uppercase)
+
+            HStack(spacing: 10) {
+                Text("Original")
+                    .font(DS.TypeScale.micro.weight(.semibold))
+                    .foregroundStyle(DS.ColorToken.tertiaryLabel)
                 // Internal split: 0 = all After, 1 = all Before (revealed from left).
-                // Slider UI is inverted so left=Before / right=After matches the thumb.
+                // Slider UI is inverted so left=Original / right=Edited matches the thumb.
                 Slider(
                     value: Binding(
                         get: { 1 - beforeAfterSplit },
@@ -1451,63 +1689,65 @@ struct ImagePreviewPagerView: View {
                     ),
                     in: 0...1
                 )
-                    .tint(PreviewDockChrome.sliderTint)
-                    .disabled(!canUseBeforeAfterCompare)
-                    .opacity(canUseBeforeAfterCompare ? 1 : DS.Motion.disabledOpacity)
-                Text("After")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(PreviewDockChrome.tertiaryLabel)
-            }
-            if let reason = beforeCompareUnavailableReason, currentProduct.map({ !$0.isGroupedCoverItem }) == true {
-                Text(reason)
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(PreviewDockChrome.tertiaryLabel)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else if isPreparingBeforeCompare, beforeAfterSplit > 0.001 {
-                Text("Preparing original for compare…")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(PreviewDockChrome.tertiaryLabel)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else if canUseBeforeAfterCompare {
-                Text("Left = Before (original capture) · Right = After (processed), same framing")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(PreviewDockChrome.tertiaryLabel)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                .tint(DS.ColorToken.accent)
+                .disabled(!canUseBeforeAfterCompare)
+                .opacity(canUseBeforeAfterCompare ? 1 : DS.Motion.disabledOpacity)
+                .accessibilityLabel("Compare original and edited")
+                Text("Edited")
+                    .font(DS.TypeScale.micro.weight(.semibold))
+                    .foregroundStyle(DS.ColorToken.tertiaryLabel)
             }
 
-            stylesEditorContent
+            if let reason = beforeCompareUnavailableReason, currentProduct.map({ !$0.isGroupedCoverItem }) == true {
+                Text(reason)
+                    .font(DS.TypeScale.micro)
+                    .foregroundStyle(DS.ColorToken.tertiaryLabel)
+            } else if isPreparingBeforeCompare, beforeAfterSplit > 0.001 {
+                Text("Preparing original for compare…")
+                    .font(DS.TypeScale.micro)
+                    .foregroundStyle(DS.ColorToken.tertiaryLabel)
+            } else if canUseBeforeAfterCompare {
+                Text("Drag to compare Original and Edited with the same framing.")
+                    .font(DS.TypeScale.micro)
+                    .foregroundStyle(DS.ColorToken.tertiaryLabel)
+            }
         }
     }
 
-    private var stylesEditorContent: some View {
-        VStack(spacing: 12) {
+    private var editStyleSection: some View {
+        VStack(alignment: .leading, spacing: DS.Space.tight) {
+            Text("Style")
+                .font(DS.TypeScale.caption.weight(.semibold))
+                .foregroundStyle(DS.ColorToken.secondaryLabel)
+                .textCase(.uppercase)
+
             if let product = currentProduct {
-                HStack(spacing: 8) {
-                    PhotosStyleFilterStrip(
-                        productID: product.id,
-                        neutralSourceImage: styleStripNeutralSource(for: product),
-                        adjustAutoEnhance: panelAdjustAutoEnhance,
-                        selectedFilter: $panelPhotoFilter,
-                        onSelect: {
-                            if panelPhotoFilter == .none {
-                                panelPhotoFilterIntensity = 1.0
-                            }
-                            scheduleFilterOnlyRender()
+                PhotosStyleFilterStrip(
+                    productID: product.id,
+                    cacheRevision: StylePreviewCacheRevisionStore.shared.revision(for: product.id),
+                    backgroundFingerprint: styleStripBackgroundFingerprint,
+                    neutralSourceImage: styleStripNeutralSource(for: product),
+                    adjustAutoEnhance: panelAdjustAutoEnhance,
+                    selectedFilter: $panelPhotoFilter,
+                    onSelect: {
+                        if panelPhotoFilter == .none {
+                            panelPhotoFilterIntensity = 1.0
                         }
-                    )
-                }
+                        scheduleFilterOnlyRender()
+                    }
+                )
             }
 
             if panelPhotoFilter != .none {
-                VStack(spacing: 2) {
+                VStack(spacing: 4) {
                     HStack {
-                        Text("Style intensity")
-                            .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(PreviewDockChrome.secondaryLabel)
+                        Text("Intensity")
+                            .font(DS.TypeScale.caption.weight(.semibold))
+                            .foregroundStyle(DS.ColorToken.secondaryLabel)
                         Spacer()
                         Text("\(Int(panelPhotoFilterIntensity * 100))%")
-                            .font(.system(size: 9, weight: .bold, design: .rounded))
-                            .foregroundStyle(PreviewDockChrome.primaryLabel)
+                            .font(DS.TypeScale.caption.weight(.bold))
+                            .foregroundStyle(DS.ColorToken.label)
                             .monospacedDigit()
                     }
                     Slider(value: $panelPhotoFilterIntensity, in: 0...1) { editing in
@@ -1516,34 +1756,75 @@ struct ImagePreviewPagerView: View {
                             scheduleFilterOnlyRender(quality: .standard)
                         }
                     }
-                        .tint(PreviewDockChrome.sliderTint)
-                        .onChange(of: panelPhotoFilterIntensity) { _, _ in
-                            guard isDraggingStyleIntensity else { return }
-                            scheduleFilterOnlyRender(quality: .interactive)
-                        }
-                        .accessibilityLabel("Style intensity")
-                        .accessibilityValue("\(Int(panelPhotoFilterIntensity * 100)) percent")
+                    .tint(DS.ColorToken.accent)
+                    .onChange(of: panelPhotoFilterIntensity) { _, _ in
+                        guard isDraggingStyleIntensity else { return }
+                        scheduleFilterOnlyRender(quality: .interactive)
+                    }
+                    .accessibilityLabel("Style intensity")
+                    .accessibilityValue("\(Int(panelPhotoFilterIntensity * 100)) percent")
                 }
             }
+        }
+    }
 
-            editPolishCanvasSection
+    private var editAdjustSection: some View {
+        VStack(alignment: .leading, spacing: DS.Space.tight) {
+            Text("Adjust")
+                .font(DS.TypeScale.caption.weight(.semibold))
+                .foregroundStyle(DS.ColorToken.secondaryLabel)
+                .textCase(.uppercase)
 
-            if session.brandMarkEnabled {
-                Toggle(isOn: $panelSuppressBrandMark) {
-                    Text("Hide Brand Mark on this photo")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(PreviewDockChrome.primaryLabel)
+            HStack(spacing: DS.Space.stack) {
+                Button {
+                    applyAIPolishEnhancement()
+                } label: {
+                    Label(
+                        aiPolishEnhanceApplied ? "Enhanced" : "Enhance",
+                        systemImage: PSDesignIcons.polish
+                    )
+                    .font(DS.TypeScale.caption.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 44)
                 }
-                .tint(PreviewDockChrome.sliderTint)
-                .onChange(of: panelSuppressBrandMark) { _, _ in
-                    scheduleFilterOnlyRender()
+                .buttonStyle(GlassPreviewButtonStyle())
+                .disabled(isRenderingDraft && aiPolishEnhanceApplied)
+                .accessibilityLabel(aiPolishEnhanceApplied ? "Enhanced" : "Enhance")
+
+                Button {
+                    showToneAdjustSheet = true
+                } label: {
+                    Label("Tone", systemImage: "slider.horizontal.below.rectangle")
+                        .font(DS.TypeScale.caption.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
                 }
+                .buttonStyle(GlassPreviewButtonStyle())
+                .accessibilityLabel("Tone adjustments")
             }
 
-            VStack(spacing: 2) {
-                Text("Straighten object \(Int(panelRotationDegrees))°")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(PreviewDockChrome.secondaryLabel)
+            if !panelToneAdjustments.isNeutral {
+                Text("Tone adjustments active")
+                    .font(DS.TypeScale.micro)
+                    .foregroundStyle(DS.ColorToken.accent)
+            }
+        }
+    }
+
+    private var editGeometrySection: some View {
+        VStack(alignment: .leading, spacing: DS.Space.tight) {
+            Text("Geometry")
+                .font(DS.TypeScale.caption.weight(.semibold))
+                .foregroundStyle(DS.ColorToken.secondaryLabel)
+                .textCase(.uppercase)
+
+            VStack(spacing: 4) {
+                HStack {
+                    Text("Straighten \(Int(panelRotationDegrees))°")
+                        .font(DS.TypeScale.caption.weight(.semibold))
+                        .foregroundStyle(DS.ColorToken.label)
+                    Spacer()
+                }
                 Slider(value: $panelRotationDegrees, in: -180...180) { editing in
                     isDraggingStraighten = editing
                     if editing {
@@ -1559,46 +1840,18 @@ struct ImagePreviewPagerView: View {
                         )
                     }
                 }
-                    .tint(PreviewDockChrome.sliderTint)
-                    .onChange(of: panelRotationDegrees) { _, _ in
-                        guard isDraggingStraighten else { return }
-                        scheduleGeometryPreview(quality: .interactive)
-                    }
+                .tint(DS.ColorToken.accent)
+                .onChange(of: panelRotationDegrees) { _, _ in
+                    guard isDraggingStraighten else { return }
+                    scheduleGeometryPreview(quality: .interactive)
+                }
+                .accessibilityLabel("Straighten")
+                .accessibilityValue("\(Int(panelRotationDegrees)) degrees")
             }
 
-            VStack(spacing: 4) {
-                HStack {
-                    Text("Object fill \(Int(panelFillRatio * 100))%")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(PreviewDockChrome.primaryLabel)
-                    if let p = currentProduct, abs(canvasEffectiveFill(for: p) - panelFillRatio) > 0.004 {
-                        Text("→ \(Int(canvasEffectiveFill(for: p) * 100))% to avoid cropping")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(DS.ColorToken.accent)
-                    }
-                    Spacer()
-                }
-                Slider(value: $panelFillRatio, in: 0.70...1.0, step: 0.01) { editing in
-                    isDraggingFill = editing
-                    if editing {
-                        if fillCommitBaseline == nil {
-                            fillCommitBaseline = panelFillRatio
-                        }
-                    } else {
-                        let revert = fillCommitBaseline ?? panelFillRatio
-                        fillCommitBaseline = nil
-                        guardedFullReprocess(
-                            revert: { panelFillRatio = revert },
-                            apply: { scheduleGeometryPreview(quality: .standard) }
-                        )
-                    }
-                }
-                    .tint(PreviewDockChrome.sliderTint)
-                    .onChange(of: panelFillRatio) { _, _ in
-                        guard isDraggingFill else { return }
-                        scheduleGeometryPreview(quality: .interactive)
-                    }
-            }
+            Text("Canvas size and object fill live in Aspect.")
+                .font(DS.TypeScale.micro)
+                .foregroundStyle(DS.ColorToken.tertiaryLabel)
         }
     }
 
@@ -1606,12 +1859,33 @@ struct ImagePreviewPagerView: View {
         let editingActive = hasPendingChanges
             || showEditPolishSheet
             || showGradientEditorSheet
+        let base: UIImage
         if editingActive,
            let draft = draftPreviewImage,
            draftSourceProductID == product.id {
-            return draft
+            base = draft
+        } else {
+            base = product.image
         }
-        return product.image
+        return QueueImageResolver.applyingLoupes(base, for: product)
+    }
+
+    private func openLoupeEditor() {
+        guard let product = currentProduct else { return }
+        // Present immediately; upgrade image async if processed bitmap was evicted.
+        loupeEditorBaseImage = product.isProcessedEvicted ? nil : product.image
+        showLoupeEditor = true
+        let productID = product.id
+        Task { @MainActor in
+            if loupeEditorBaseImage == nil || product.isProcessedEvicted {
+                _ = await session.ensureProcessedImageInMemoryAsync(productID: productID)
+            }
+            guard showLoupeEditor, currentProduct?.id == productID else { return }
+            if let image = currentProduct?.image,
+               image !== CapturedProduct.diskBackedOriginalPlaceholder {
+                loupeEditorBaseImage = image
+            }
+        }
     }
 
     private var canUseBeforeAfterCompare: Bool {
@@ -1895,7 +2169,7 @@ struct ImagePreviewPagerView: View {
         flipV: Bool,
         fillSpec: BackgroundFillSpec
     ) {
-        if hasPendingChanges || showEditPolishSheet || showGradientEditorSheet {
+        if hasPendingChanges || showEditPolishSheet || showGradientEditorSheet || showAspectSheet {
             // Bake at the same rotation as the current After draft so live delta applies equally.
             let bakedRotation: Double = {
                 if draftSourceProductID == product.id {
@@ -1921,6 +2195,11 @@ struct ImagePreviewPagerView: View {
             return base
         }
         return product.image
+    }
+
+    /// Forces Style strip refresh when fill changes even if the proxy bitmap size stays identical.
+    private var styleStripBackgroundFingerprint: String {
+        beforeCompareFillFingerprint(panelBackgroundFillSpec)
     }
 
     private func stylePrewarmTaskID(for product: CapturedProduct) -> String {
@@ -2038,6 +2317,11 @@ struct ImagePreviewPagerView: View {
         draftPreviewQuality = .standard
         // Force a fresh composite even if a prior draft token matched (Reset → white stains fix).
         draftRenderedBackgroundToken = nil
+        if let product = currentProduct {
+            // Style strip thumbs bake the current background — drop them on every fill commit.
+            StylePreviewCacheRevisionStore.shared.invalidate(productID: product.id, reason: "background fill change")
+        }
+        clearFilterPreviewBase()
         scheduleFastBackgroundPreview(debounceNanoseconds: 0)
     }
 
@@ -2233,7 +2517,7 @@ struct ImagePreviewPagerView: View {
     /// Background edits must rebuild from the original — never reuse filter-only cache.
     private func markBackgroundPendingAndRender(
         previewDebounceNanoseconds: UInt64 = 40_000_000,
-        invalidateStyleCache: Bool = false
+        invalidateStyleCache: Bool = true
     ) {
         guard let product = currentProduct else { return }
         draftPreviewQuality = .standard
@@ -2349,17 +2633,24 @@ struct ImagePreviewPagerView: View {
     }
 
     private func openFormatBackgroundPanel() {
+        #if DEBUG
+        let t0 = InteractionTapTiming.begin("Preview.Background")
+        #endif
         showEditPolishSheet = false
+        showAspectSheet = false
         gradientPresetScrollRequestID = UUID()
         imagePresetScrollRequestID = UUID()
         if panelBackgroundFillSpec.fillKind == .image,
            let bgID = panelBackgroundFillSpec.imageSelection?.backgroundID {
             panelImageCategory = ImageBackgroundFolderCatalog.category(forBackgroundID: bgID)
         }
-        prepareDraftBackgroundCutoutIfNeeded()
         withAnimation(.easeInOut(duration: 0.22)) {
             showGradientEditorSheet = true
         }
+        #if DEBUG
+        InteractionTapTiming.end(t0, note: "sheet presented")
+        #endif
+        prepareDraftBackgroundCutoutIfNeeded()
     }
 
     private var effectiveStudioShadow: SoftSyntheticShadowSettings {
@@ -2369,6 +2660,7 @@ struct ImagePreviewPagerView: View {
     private func applyAIPolishEnhancement() {
         guard currentProduct != nil, !isApplying else { return }
         InteractionHaptics.tap(vibrate: session.vibrateEnabled)
+        let wasAlreadyEnhanced = aiPolishEnhanceApplied && panelPolishEnabled
         panelPolishEnabled = true
         panelStudioShadow = .off
         aiPolishEnhanceApplied = true
@@ -2378,15 +2670,48 @@ struct ImagePreviewPagerView: View {
         clearFilterPreviewBase()
         markPendingAndRender(
             clearRasterEdit: false,
-            invalidateStyleCache: false,
+            invalidateStyleCache: true,
             quality: .interactive
         )
+        presentEnhanceResultBanner(alreadyEnhanced: wasAlreadyEnhanced)
+    }
+
+    private func presentEnhanceResultBanner(alreadyEnhanced: Bool) {
+        let banner = PreviewEnhanceResultBanner(
+            title: alreadyEnhanced ? "Already Enhanced" : "Image Enhanced",
+            details: alreadyEnhanced
+                ? [
+                    "AI Polish is already applied to this preview.",
+                    "Tap Apply to save it to the queue."
+                ]
+                : [
+                    "AI Polish improved lighting and color balance.",
+                    "Subject detail and cutout clarity were refined.",
+                    "Soft studio shadow was turned off for a cleaner catalog look."
+                ]
+        )
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+            enhanceResultBanner = banner
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.8) {
+            withAnimation(.easeInOut(duration: 0.22)) {
+                if enhanceResultBanner?.id == banner.id {
+                    enhanceResultBanner = nil
+                }
+            }
+        }
     }
 
     private func openEditPolishPanel() {
+        #if DEBUG
+        let t0 = InteractionTapTiming.begin("Preview.Edit")
+        #endif
         showGradientEditorSheet = false
+        showAspectSheet = false
         showEditPolishSheet = true
-        prepareDraftBackgroundCutoutIfNeeded()
+        #if DEBUG
+        InteractionTapTiming.end(t0, note: "sheet presented")
+        #endif
         if let product = currentProduct,
            draftSourceProductID != product.id {
             draftFilterBaseImage = product.image
@@ -2394,6 +2719,42 @@ struct ImagePreviewPagerView: View {
             draftSourceProductID = product.id
             draftBakedRotationDegrees = panelRotationDegrees
             cancelDraftRender()
+        }
+        prepareDraftBackgroundCutoutIfNeeded()
+    }
+
+    private func openAspectPanel() {
+        #if DEBUG
+        let t0 = InteractionTapTiming.begin("Preview.Aspect")
+        #endif
+        showEditPolishSheet = false
+        showGradientEditorSheet = false
+        showAspectSheet = true
+        #if DEBUG
+        InteractionTapTiming.end(t0, note: "sheet presented")
+        #endif
+        prepareDraftBackgroundCutoutIfNeeded()
+    }
+
+    private func openMarkupEditor() {
+        #if DEBUG
+        let t0 = InteractionTapTiming.begin("Preview.Markup")
+        #endif
+        markupBaseImage = markupEditorBaseImage()
+        showMarkupEditor = true
+        #if DEBUG
+        InteractionTapTiming.end(t0, note: "cover presented")
+        #endif
+        guard let productID = currentProduct?.id else { return }
+        Task { @MainActor in
+            let loaded = await session.ensureProcessedImageInMemoryAsync(productID: productID)
+            guard showMarkupEditor, currentProduct?.id == productID else { return }
+            if let loaded, loaded !== CapturedProduct.diskBackedOriginalPlaceholder {
+                markupBaseImage = loaded
+            } else if let fallback = markupEditorBaseImage(),
+                      fallback !== CapturedProduct.diskBackedOriginalPlaceholder {
+                markupBaseImage = fallback
+            }
         }
     }
 
@@ -2449,7 +2810,10 @@ struct ImagePreviewPagerView: View {
     private func discardFormatBackgroundSessionEdits() {
         if let baseline = formatBackgroundSessionBaseline {
             applyPanelFillSpec(baseline)
-            markBackgroundPendingAndRender()
+            // Always refresh style thumbs — they may still show the discarded gradient.
+            markBackgroundPendingAndRender(invalidateStyleCache: true)
+        } else if let product = currentProduct {
+            StylePreviewCacheRevisionStore.shared.invalidate(productID: product.id, reason: "discard background")
         }
         showGradientEditorSheet = false
     }
@@ -2612,44 +2976,22 @@ struct ImagePreviewPagerView: View {
     }
 
     private func refreshHistogram(from image: UIImage) {
-        panelHistogram = ExposureHistogramAnalyzer.analyze(image)
-    }
-
-    private var editPolishCanvasSection: some View {
-        DSDropdownCanvasPresetMenu(
-            currentWidth: panelCanvasWidth,
-            currentHeight: panelCanvasHeight,
-            includeOriginalAspect: true,
-            onOriginalAspect: { applyOriginalAspectCanvasPreset() },
-            onSelect: { width, height in applyExportCanvasPreset(width: width, height: height) },
-            onCustom: { presentToolSheetAfterDismissingEdit { openCustomCanvasSizeSheet() } }
-        ) {
-            Label(
-                "Canvas · \(panelCanvasWidth)×\(panelCanvasHeight)",
-                systemImage: "rectangle.ratio.3.to.4"
-            )
-            .font(.system(size: 16, weight: .medium))
-            .labelStyle(.titleAndIcon)
-            .frame(maxWidth: .infinity)
-            .multilineTextAlignment(.center)
-            .padding(.vertical, 13)
-            .foregroundStyle(DS.ColorToken.label)
-            .background(
-                RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous)
-                    .fill(DS.ColorToken.backgroundTertiary)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous)
-                    .stroke(DS.ColorToken.separator, lineWidth: 1)
-            )
+        let productID = currentProduct?.id
+        Task {
+            let snap = await Task.detached(priority: .utility) {
+                ExposureHistogramAnalyzer.analyze(image)
+            }.value
+            await MainActor.run {
+                guard currentProduct?.id == productID else { return }
+                panelHistogram = snap
+            }
         }
-        .accessibilityLabel("Canvas size \(panelCanvasWidth) by \(panelCanvasHeight)")
     }
 
-    /// Nested sheets while Edit & Polish is open often fail to present — dismiss Edit first.
-    private func presentToolSheetAfterDismissingEdit(_ present: @escaping () -> Void) {
-        if showEditPolishSheet {
-            showEditPolishSheet = false
+    /// Nested sheets while Aspect is open often fail to present — dismiss first.
+    private func presentToolSheetAfterDismissingAspect(_ present: @escaping () -> Void) {
+        if showAspectSheet {
+            showAspectSheet = false
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                 present()
             }
@@ -2704,14 +3046,14 @@ struct ImagePreviewPagerView: View {
             panelPhotoFilterIntensity: panelPhotoFilterIntensity,
             panelAdjustAutoEnhance: panelAdjustAutoEnhance,
             panelToneAdjustments: panelToneAdjustments,
-            panelCutoutFeather: panelCutoutFeather,
-            panelCutoutBrushMaskData: panelCutoutBrushMaskData,
             panelStudioShadow: panelStudioShadow,
             panelSuppressBrandMark: panelSuppressBrandMark,
             draftJPEG: draftPreviewImage.flatMap { $0.jpegData(compressionQuality: 0.92) },
             draftRasterBaseJPEG: draftRasterBaseImage.flatMap { $0.jpegData(compressionQuality: 0.92) },
             draftIsRasterEdit: draftIsRasterEdit,
-            draftSourceProductID: draftSourceProductID
+            draftSourceProductID: draftSourceProductID,
+            loupeLayoutData: currentProduct?.loupeLayoutData,
+            loupeProductID: currentProduct?.id
         )
     }
 
@@ -2734,8 +3076,6 @@ struct ImagePreviewPagerView: View {
         panelPhotoFilterIntensity = snap.panelPhotoFilterIntensity
         panelAdjustAutoEnhance = snap.panelAdjustAutoEnhance
         panelToneAdjustments = snap.panelToneAdjustments
-        panelCutoutFeather = snap.panelCutoutFeather
-        panelCutoutBrushMaskData = snap.panelCutoutBrushMaskData
         panelStudioShadow = snap.panelStudioShadow
         panelSuppressBrandMark = snap.panelSuppressBrandMark
 
@@ -2774,6 +3114,13 @@ struct ImagePreviewPagerView: View {
             draftRasterBaseImage = nil
             draftIsRasterEdit = false
             markPendingAndRender(clearRasterEdit: false)
+        }
+
+        if let productID = snap.loupeProductID,
+           currentProduct?.id == productID,
+           currentProduct?.loupeLayoutData != snap.loupeLayoutData {
+            let layout = ProductLoupeLayout.decoded(from: snap.loupeLayoutData) ?? .empty
+            session.setLoupeLayout(layout, for: productID)
         }
     }
 
@@ -2908,7 +3255,7 @@ struct ImagePreviewPagerView: View {
     private func sharePreviewOriginalUnprocessed() {
         guard let product = currentProduct else { return }
         guard let original = QueueImageResolver.uncompressedOriginal(for: product) else { return }
-        let q = session.compressBeforeShare ? session.jpegQuality : 1.0
+        let q = session.exportDefaults.jpegQuality
         let name = product.filename(for: session.imageNamingMode)
         guard let u = ExportManager.jpegURL(for: original, filename: name, quality: q) else { return }
         sharePayload = SharePayload(items: [u], productIDsForRemovalPrompt: [product.id])
@@ -2965,8 +3312,6 @@ struct ImagePreviewPagerView: View {
             panelPhotoFilterIntensity = 1.0
             panelAdjustAutoEnhance = false
             panelToneAdjustments = .neutral
-            panelCutoutFeather = 0.35
-            panelCutoutBrushMaskData = nil
             panelStudioShadow = .off
             panelHistogram = nil
             panelSuppressBrandMark = false
@@ -2995,10 +3340,9 @@ struct ImagePreviewPagerView: View {
         panelPhotoFilterIntensity = product.photoFilterIntensity
         panelAdjustAutoEnhance = product.adjustAutoEnhance
         panelToneAdjustments = product.toneAdjustments
-        panelCutoutFeather = product.cutoutFeather
-        panelCutoutBrushMaskData = product.cutoutBrushMaskData
         panelStudioShadow = product.polishEnabled ? .off : product.studioShadow
-        panelHistogram = ExposureHistogramAnalyzer.analyze(product.image)
+        panelHistogram = nil
+        refreshHistogram(from: product.image)
         panelSuppressBrandMark = product.suppressBrandMark
         panelBackgroundColor = Color(uiColor: product.backgroundColor)
         panelSecondaryBackgroundColor = Color(uiColor: product.secondaryBackgroundColor)
@@ -3232,8 +3576,6 @@ struct ImagePreviewPagerView: View {
         let flipH = panelFlipHorizontal
         let flipV = panelFlipVertical
         let removeBG = removeBackgroundWhenPreviewing(product: product)
-        let feather = panelCutoutFeather
-        let brushMask = panelCutoutBrushMaskData
         let shadow = effectiveStudioShadow
         let preferInteractive = draftPreviewQuality == .interactive
         let previewSourceCap = ImageProcessor.previewSourceLongEdgeCap(
@@ -3287,8 +3629,6 @@ struct ImagePreviewPagerView: View {
                     photoFilterIntensity: 1.0,
                     adjustAutoEnhance: false,
                     toneAdjustments: .neutral,
-                    cutoutFeather: feather,
-                    cutoutBrushMaskData: brushMask,
                     studioShadow: shadow,
                     applyBrandMark: false,
                     qos: preferInteractive ? .utility : .userInitiated,
@@ -3382,11 +3722,9 @@ struct ImagePreviewPagerView: View {
             isApplying = false
             syncMagicPreviewOverlay()
             showGradientEditorSheet = false
+            showAspectSheet = false
             resetPreviewZoom()
-            withAnimation(.spring(response: 0.30, dampingFraction: 0.75)) { showAppliedToast = true }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.05) {
-                withAnimation(.easeInOut(duration: 0.18)) { showAppliedToast = false }
-            }
+            presentPreviewToast("Applied")
             if let target = navTarget {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { moveToIndex(target) }
             } else {
@@ -3404,9 +3742,7 @@ struct ImagePreviewPagerView: View {
             let intensity = panelPhotoFilterIntensity
             let autoEnhance = panelAdjustAutoEnhance
             let tones = panelToneAdjustments
-            let feather = panelCutoutFeather
-            let brush = panelCutoutBrushMaskData
-            let shadow = effectiveStudioShadow
+                let shadow = effectiveStudioShadow
             Task.detached(priority: .userInitiated) {
                 let tuned = ImageProcessor.applyExportTuning(
                     to: raster,
@@ -3438,9 +3774,7 @@ struct ImagePreviewPagerView: View {
                         photoFilterIntensity: intensity,
                         adjustAutoEnhance: autoEnhance,
                         toneAdjustments: tones,
-                        cutoutFeather: feather,
-                        cutoutBrushMaskData: brush,
-                        studioShadow: shadow,
+                            studioShadow: shadow,
                         suppressBrandMark: panelSuppressBrandMark,
                         completion: finishApply
                     )
@@ -3470,8 +3804,6 @@ struct ImagePreviewPagerView: View {
             photoFilterIntensity: panelPhotoFilterIntensity,
             adjustAutoEnhance: panelAdjustAutoEnhance,
             toneAdjustments: panelToneAdjustments,
-            cutoutFeather: panelCutoutFeather,
-            cutoutBrushMaskData: .some(panelCutoutBrushMaskData),
             studioShadow: effectiveStudioShadow,
             suppressBrandMark: panelSuppressBrandMark,
             completion: finishApply
@@ -3495,14 +3827,39 @@ struct ImagePreviewPagerView: View {
         pendingNavigationIndex = nil
         showPendingNavigationAlert = false
         selectedIndex = target
-        if !session.products.isEmpty {
-            let idx = min(max(0, target), session.products.count - 1)
-            session.ensureProcessedImageInMemory(productID: session.products[idx].id)
-        }
         resetPreviewZoom()
         showEditPolishSheet = false
         showGradientEditorSheet = false
         resetPanelFromCurrentProduct()
+        reloadProcessedImageIfNeeded(for: target)
+    }
+
+    /// Present/update UI first; reload evicted processed bitmaps off the main thread.
+    private func reloadProcessedImageIfNeeded(for index: Int) {
+        guard !session.products.isEmpty else { return }
+        let idx = min(max(0, index), session.products.count - 1)
+        let product = session.products[idx]
+        guard product.isProcessedEvicted else { return }
+        processedImageReloadGeneration &+= 1
+        let generation = processedImageReloadGeneration
+        let productID = product.id
+        #if DEBUG
+        let t0 = InteractionTapTiming.begin("Preview.reloadProcessed")
+        #endif
+        Task { @MainActor in
+            _ = await session.ensureProcessedImageInMemoryAsync(productID: productID)
+            guard generation == processedImageReloadGeneration, currentProduct?.id == productID else { return }
+            #if DEBUG
+            InteractionTapTiming.end(t0, note: "full image ready")
+            #endif
+            if draftSourceProductID == nil || draftSourceProductID == productID {
+                // Refresh panel histogram now that a real bitmap is resident.
+                if let image = currentProduct?.image,
+                   image !== CapturedProduct.diskBackedOriginalPlaceholder {
+                    refreshHistogram(from: image)
+                }
+            }
+        }
     }
 
     /// Photos-style duplicate: always saves a full-resolution render (never the draft preview bitmap).
@@ -3535,19 +3892,14 @@ struct ImagePreviewPagerView: View {
                 photoFilterIntensity: panelPhotoFilterIntensity,
                 adjustAutoEnhance: panelAdjustAutoEnhance,
                 toneAdjustments: panelToneAdjustments,
-                cutoutFeather: panelCutoutFeather,
-                cutoutBrushMaskData: panelCutoutBrushMaskData,
-                studioShadow: effectiveStudioShadow,
+                    studioShadow: effectiveStudioShadow,
                 suppressBrandMark: panelSuppressBrandMark
             )
             isApplying = false
             if let idx = session.products.firstIndex(where: { $0.id == duplicate.id }) {
                 moveToIndex(idx)
             }
-            withAnimation(.spring(response: 0.30, dampingFraction: 0.75)) { showAppliedToast = true }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.05) {
-                withAnimation(.easeInOut(duration: 0.18)) { showAppliedToast = false }
-            }
+            presentPreviewToast("Saved as Duplicate")
         }
 
         Task {
@@ -3560,16 +3912,24 @@ struct ImagePreviewPagerView: View {
     }
 
     /// Full-canvas process + panel tuning — used for share/duplicate so draft previews never leave the app.
-    private func renderFullResolutionExportImage(for product: CapturedProduct) async -> UIImage? {
+    private func renderFullResolutionExportImage(
+        for product: CapturedProduct,
+        configuration: ExportConfiguration = .productionDefault
+    ) async -> UIImage? {
         var fillSpec = panelBackgroundFillSpec
         fillSpec.normalizeStops()
         guard let source = await QueueImageResolver.uncompressedOriginal(for: product) else { return nil }
+        let target = ProductionExportResolution.canvasSizePreservingAspect(
+            canvasWidth: panelCanvasWidth,
+            canvasHeight: panelCanvasHeight,
+            longEdge: configuration.requestedLongEdge()
+        )
         ImageProcessor.invalidateCutoutCache(productID: product.id)
         let result = await ImageProcessor.processForExportAsync(
             source,
             removeBackground: removeBackgroundWhenPreviewing(product: product),
-            canvasWidth: panelCanvasWidth,
-            canvasHeight: panelCanvasHeight,
+            canvasWidth: target.width,
+            canvasHeight: target.height,
             rotationDegrees: panelRotationDegrees,
             fillRatio: panelFillRatio,
             polishEnabled: panelPolishEnabled,
@@ -3588,8 +3948,6 @@ struct ImagePreviewPagerView: View {
             photoFilterIntensity: 1.0,
             adjustAutoEnhance: false,
             toneAdjustments: .neutral,
-            cutoutFeather: panelCutoutFeather,
-            cutoutBrushMaskData: panelCutoutBrushMaskData,
             studioShadow: effectiveStudioShadow,
             applyBrandMark: false
         )
@@ -3658,7 +4016,7 @@ struct ImagePreviewPagerView: View {
               let url = ExportManager.imageURL(
                 for: product,
                 namingMode: session.imageNamingMode,
-                quality: session.compressBeforeShare ? session.jpegQuality : 1.0,
+                quality: session.exportDefaults.jpegQuality,
                 cleanFolder: true
               ) else { return }
         sharePayload = SharePayload(items: [url], productIDsForRemovalPrompt: [product.id])
@@ -3681,11 +4039,15 @@ struct ImagePreviewPagerView: View {
         includeImages: Bool,
         includeCSV: Bool,
         format: ExportImageFormat = .jpg,
-        asZip: Bool = false
+        asZip: Bool = false,
+        configuration: ExportConfiguration
     ) {
         guard let product = currentProduct else { return }
-        let q = session.compressBeforeShare ? session.jpegQuality : 1.0
         let namingMode = session.imageNamingMode
+        let metadataSnapshot = session.metadataManager.exportSnapshot()
+        let brandName = session.brandMarkText
+        let renderOptions = ExportManager.exportRenderOptions(from: session)
+        let hasLiveEdits = hasPendingChanges && draftSourceProductID == product.id
 
         loadingState?.runAction(
             key: "preview-export-\(product.id)-\(format.rawValue)-\(asZip)",
@@ -3693,49 +4055,56 @@ struct ImagePreviewPagerView: View {
             global: true,
             vibrate: session.vibrateEnabled
         ) {
-            let resolvedImage: UIImage?
-            if includeImages {
-                if self.hasPendingChanges, self.draftSourceProductID == product.id {
-                    resolvedImage = await self.renderFullResolutionExportImage(for: product)
-                } else {
-                    resolvedImage = product.image
+            if hasLiveEdits {
+                guard includeImages else {
+                    let csv = ExportManager.csvURL(
+                        for: [product],
+                        namingMode: namingMode,
+                        configuration: configuration,
+                        brandName: brandName,
+                        metadataSnapshot: metadataSnapshot
+                    )
+                    guard let csv else { return }
+                    await MainActor.run {
+                        sharePayload = SharePayload(items: [csv], productIDsForRemovalPrompt: [product.id])
+                    }
+                    return
                 }
-            } else {
-                resolvedImage = nil
-            }
-            if includeImages, resolvedImage == nil { return }
 
-            if asZip, let image = resolvedImage {
+                guard let image = await self.renderFullResolutionExportImage(for: product, configuration: configuration) else { return }
                 let exportProduct = product.replacingProcessedImage(image)
-                var context = ExportPackageContext(
-                    projectName: session.activeCatalogSessionName,
-                    marketplaceProfile: MarketplaceExportProfileID.from(exportChannel: session.exportChannelProfile),
-                    brandName: session.brandMarkText,
-                    namingMode: namingMode,
-                    jpegQuality: q
-                )
-                context.imageProvider = { candidate in
-                    candidate.id == exportProduct.id ? image : candidate.image
-                }
-                let url = await Task.detached(priority: .userInitiated) {
-                    ExportManager.zipExportURL(for: [exportProduct], context: context)
-                }.value
-                guard let url else { return }
-                await MainActor.run {
-                    sharePayload = SharePayload(items: [url], productIDsForRemovalPrompt: [product.id])
-                }
-                return
-            }
 
-            let urls = await Task.detached(priority: .userInitiated) {
-                var urls: [URL] = []
-                var exportFolder: URL?
-                if includeImages, let image = resolvedImage {
+                if asZip {
+                    var context = ExportPackageContext(
+                        projectName: session.activeCatalogSessionName,
+                        exportConfiguration: configuration,
+                        brandName: brandName,
+                        namingMode: namingMode,
+                        metadataSnapshot: metadataSnapshot
+                    )
+                    context.imageProvider = { candidate in
+                        candidate.id == exportProduct.id ? image : QueueImageResolver.processedDisplay(for: candidate)
+                    }
+                    let result = await ExportManager.zipExportURL(
+                        for: [exportProduct],
+                        context: context,
+                        renderOptions: renderOptions
+                    )
+                    guard let url = result.urls.first else { return }
+                    await MainActor.run {
+                        sharePayload = SharePayload(items: [url], productIDsForRemovalPrompt: [product.id])
+                    }
+                    return
+                }
+
+                let urls = await Task.detached(priority: .userInitiated) {
+                    var urls: [URL] = []
+                    var exportFolder: URL?
                     let file = product.filename(for: namingMode, format: format)
                     let url: URL?
                     switch format {
                     case .jpg:
-                        url = ExportManager.jpegURL(for: image, filename: file, quality: q)
+                        url = ExportManager.jpegURL(for: image, filename: file, quality: configuration.jpegQuality)
                     case .png:
                         let pngSource = ExportManager.transparentCutoutImage(for: product) ?? image
                         url = ExportManager.pngURL(for: pngSource, filename: file)
@@ -3743,28 +4112,68 @@ struct ImagePreviewPagerView: View {
                     guard let u = url else { return [] }
                     urls.append(u)
                     exportFolder = u.deletingLastPathComponent()
+                    if includeCSV, let c = ExportManager.csvURL(
+                        for: [product],
+                        namingMode: namingMode,
+                        folder: exportFolder,
+                        formats: [format],
+                        configuration: configuration,
+                        brandName: brandName,
+                        metadataSnapshot: metadataSnapshot
+                    ) {
+                        urls.append(c)
+                    }
+                    return urls
+                }.value
+                guard !urls.isEmpty else { return }
+                await MainActor.run {
+                    sharePayload = SharePayload(items: urls, productIDsForRemovalPrompt: [product.id])
                 }
-                if includeCSV, let c = ExportManager.csvURL(
+                return
+            }
+
+            if asZip {
+                let url = await ExportManager.zipExportURL(
                     for: [product],
                     namingMode: namingMode,
-                    folder: exportFolder,
-                    formats: includeImages ? [format] : [.jpg]
-                ) {
-                    urls.append(c)
+                    includeCSV: true,
+                    configuration: configuration,
+                    brandName: brandName,
+                    metadataSnapshot: metadataSnapshot
+                )
+                guard let url else { return }
+                await MainActor.run {
+                    sharePayload = SharePayload(items: [url], productIDsForRemovalPrompt: [product.id])
                 }
-                return urls
+                return
+            }
+
+            let result = await Task.detached(priority: .userInitiated) {
+                await ExportManager.exportURLs(
+                    for: [product],
+                    renderOptions: renderOptions,
+                    namingMode: namingMode,
+                    includeCSV: includeCSV,
+                    configuration: configuration,
+                    format: format,
+                    brandName: brandName,
+                    metadataSnapshot: metadataSnapshot
+                )
             }.value
-            guard !urls.isEmpty else { return }
+            guard !result.urls.isEmpty else { return }
             await MainActor.run {
-                sharePayload = SharePayload(items: urls, productIDsForRemovalPrompt: [product.id])
+                sharePayload = SharePayload(items: result.urls, productIDsForRemovalPrompt: [product.id])
             }
         }
     }
 
     private func runPreviewShareAllFormats() {
         guard let product = currentProduct else { return }
-        let q = session.compressBeforeShare ? session.jpegQuality : 1.0
+        let configuration = session.exportDefaults
         let namingMode = session.imageNamingMode
+        let metadataSnapshot = session.metadataManager.exportSnapshot()
+        let brandName = session.brandMarkText
+        let renderOptions = ExportManager.exportRenderOptions(from: session)
 
         loadingState?.runAction(
             key: "preview-export-all-\(product.id)",
@@ -3772,41 +4181,57 @@ struct ImagePreviewPagerView: View {
             global: true,
             vibrate: session.vibrateEnabled
         ) {
-            let image: UIImage?
             if self.hasPendingChanges, self.draftSourceProductID == product.id {
-                image = await self.renderFullResolutionExportImage(for: product)
-            } else {
-                image = product.image
+                guard let image = await self.renderFullResolutionExportImage(for: product, configuration: configuration) else { return }
+                let exportProduct = product.replacingProcessedImage(image)
+                let urls = await Task.detached(priority: .userInitiated) {
+                    let folder = FileManager.default.temporaryDirectory
+                        .appendingPathComponent("ProductStudioSingleShare", isDirectory: true)
+                    try? FileManager.default.removeItem(at: folder)
+                    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                    var urls: [URL] = []
+                    for format in ExportImageFormat.allCases {
+                        let file = exportProduct.filename(for: namingMode, format: format)
+                        let url: URL?
+                        switch format {
+                        case .jpg:
+                            url = ExportManager.jpegURL(for: image, filename: file, quality: configuration.jpegQuality)
+                        case .png:
+                            let pngSource = ExportManager.transparentCutoutImage(for: exportProduct) ?? image
+                            url = ExportManager.pngURL(for: pngSource, filename: file)
+                        }
+                        if let u = url { urls.append(u) }
+                    }
+                    if let c = ExportManager.csvURL(
+                        for: [exportProduct],
+                        namingMode: namingMode,
+                        folder: folder,
+                        formats: ExportImageFormat.allCases,
+                        configuration: configuration,
+                        brandName: brandName,
+                        metadataSnapshot: metadataSnapshot
+                    ) {
+                        urls.append(c)
+                    }
+                    return urls
+                }.value
+                guard !urls.isEmpty else { return }
+                await MainActor.run {
+                    sharePayload = SharePayload(items: urls, productIDsForRemovalPrompt: [product.id])
+                }
+                return
             }
-            guard let image else { return }
 
             let urls = await Task.detached(priority: .userInitiated) {
-                let folder = FileManager.default.temporaryDirectory
-                    .appendingPathComponent("ProductStudioSingleShare", isDirectory: true)
-                try? FileManager.default.removeItem(at: folder)
-                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                var urls: [URL] = []
-                for format in ExportImageFormat.allCases {
-                    let file = product.filename(for: namingMode, format: format)
-                    let url: URL?
-                    switch format {
-                    case .jpg:
-                        url = ExportManager.jpegURL(for: image, filename: file, quality: q)
-                    case .png:
-                        let pngSource = ExportManager.transparentCutoutImage(for: product) ?? image
-                        url = ExportManager.pngURL(for: pngSource, filename: file)
-                    }
-                    if let u = url { urls.append(u) }
-                }
-                if let c = ExportManager.csvURL(
+                await ExportManager.exportAllFormatsURLs(
                     for: [product],
+                    renderOptions: renderOptions,
                     namingMode: namingMode,
-                    folder: folder,
-                    formats: ExportImageFormat.allCases
-                ) {
-                    urls.append(c)
-                }
-                return urls
+                    includeCSV: true,
+                    configuration: configuration,
+                    brandName: brandName,
+                    metadataSnapshot: metadataSnapshot
+                )
             }.value
             guard !urls.isEmpty else { return }
             await MainActor.run {

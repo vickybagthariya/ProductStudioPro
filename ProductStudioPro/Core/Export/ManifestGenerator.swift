@@ -24,9 +24,25 @@ struct ExportPackageEnhancementSummary: Codable, Equatable {
 enum ManifestGenerator {
     static func generate(
         projectName: String,
-        profile: MarketplaceExportProfile,
+        configuration: ExportConfiguration,
         products: [CapturedProduct],
         exportDate: Date = Date()
+    ) -> ExportPackageManifest {
+        generate(
+            projectName: projectName,
+            profile: MarketplaceExportProfile.profile(for: .custom),
+            products: products,
+            exportDate: exportDate,
+            exportPresetLabel: "\(configuration.resolutionPreset.displayName) · \(configuration.qualityPreset.qualityLabel)"
+        )
+    }
+
+    static func generate(
+        projectName: String,
+        profile: MarketplaceExportProfile,
+        products: [CapturedProduct],
+        exportDate: Date = Date(),
+        exportPresetLabel: String? = nil
     ) -> ExportPackageManifest {
         let polishCount = products.filter(\.polishEnabled).count
         let bgRemovedCount = products.filter(\.backgroundRemoved).count
@@ -37,8 +53,8 @@ enum ManifestGenerator {
 
         return ExportPackageManifest(
             projectName: projectName,
-            marketplace: profile.id.displayName,
-            exportProfile: profile.id.rawValue,
+            marketplace: "Product Studio Pro",
+            exportProfile: exportPresetLabel ?? profile.id.rawValue,
             imageCount: products.count,
             backgroundType: backgroundType,
             enhancementSettings: ExportPackageEnhancementSummary(

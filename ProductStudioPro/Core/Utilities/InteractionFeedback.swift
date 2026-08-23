@@ -52,23 +52,44 @@ enum InteractionHaptics {
     }
 }
 
-/// Runs haptic + press-visible delay before navigation / sheet work so the tap always feels registered.
+/// Runs haptic + action immediately. Press visibility comes from `FeedbackPressButtonStyle`.
+/// Do NOT delay navigation/sheet presentation — delayed taps feel like missed input.
 enum TapFeedback {
     @MainActor
     static func run(vibrate: Bool = InteractionHaptics.vibrateEnabledFromSettings, _ action: @escaping () -> Void) {
         InteractionHaptics.tap(vibrate: vibrate)
-        deferAction(action)
+        action()
     }
 
-    /// Delay only — use when `FeedbackPressButtonStyle` already fired the haptic on press-down.
+    /// Immediate action — kept for call-site compatibility. Prefer running navigation/sheet work now.
     @MainActor
     static func deferAction(_ action: @escaping () -> Void) {
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: DS.Motion.tapActionDelayNanoseconds)
-            action()
-        }
+        action()
     }
 }
+
+#if DEBUG
+/// Minimal tap→UI acknowledgment timing (DEBUG only). Prefer T1−T0 for presentation latency.
+enum InteractionTapTiming {
+    struct Token {
+        let label: String
+        let t0: CFAbsoluteTime
+    }
+
+    static func begin(_ label: String) -> Token {
+        Token(label: label, t0: CFAbsoluteTimeGetCurrent())
+    }
+
+    static func end(_ token: Token, note: String = "ack") {
+        let ms = (CFAbsoluteTimeGetCurrent() - token.t0) * 1000
+        print(String(format: "[TapTiming] %@ %@ — %.1f ms", token.label, note, ms))
+    }
+
+    static func log(_ message: String) {
+        print("[TapTiming] \(message)")
+    }
+}
+#endif
 
 // MARK: - Press animation (Apple-style spring scale)
 
@@ -149,6 +170,7 @@ struct FeedbackDockButton: View {
     let systemName: String
     let label: String
     var isEnabled: Bool = true
+    var isSelected: Bool = false
     var isDestructive: Bool = false
     let action: () -> Void
 
@@ -156,7 +178,8 @@ struct FeedbackDockButton: View {
 
     private var foreground: Color {
         guard isEnabled else { return DS.ColorToken.tertiaryLabel }
-        return isDestructive ? DS.ColorToken.error : DS.ColorToken.label
+        if isDestructive { return DS.ColorToken.error }
+        return isSelected ? DS.ColorToken.accent : DS.ColorToken.label
     }
 
     var body: some View {
@@ -167,10 +190,10 @@ struct FeedbackDockButton: View {
         } label: {
             VStack(spacing: 2) {
                 Image(systemName: systemName)
-                    .font(DS.TypeScale.sectionTitle.weight(.medium))
+                    .font(DS.TypeScale.sectionTitle.weight(isSelected ? .semibold : .medium))
                     .symbolEffect(.bounce, value: bounceTrigger)
                 Text(label)
-                    .font(DS.TypeScale.micro.weight(.medium))
+                    .font(DS.TypeScale.micro.weight(isSelected ? .semibold : .medium))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     .truncationMode(.tail)
@@ -180,6 +203,12 @@ struct FeedbackDockButton: View {
             .frame(maxWidth: .infinity)
             .foregroundStyle(foreground)
             .padding(.vertical, 4)
+            .background {
+                if isSelected {
+                    RoundedRectangle(cornerRadius: DS.Radius.chip, style: .continuous)
+                        .fill(DS.ColorToken.accent.opacity(0.12))
+                }
+            }
         }
         .buttonStyle(FeedbackPressButtonStyle(pressedScale: DS.Motion.pressScaleCompact, playsHaptic: false))
         .frame(maxWidth: .infinity, minHeight: 44)
@@ -189,6 +218,7 @@ struct FeedbackDockButton: View {
         .opacity(isEnabled ? 1 : DS.Motion.disabledOpacity)
         .saturation(isEnabled ? 1 : DS.Motion.disabledSaturation)
         .accessibilityLabel(label)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 

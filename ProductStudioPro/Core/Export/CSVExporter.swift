@@ -37,6 +37,13 @@ enum CSVExportColumn: String, CaseIterable, Codable, Identifiable {
     case fileFormat = "file_format"
     case resolution
 
+    // Phase E catalog columns (appended — never reorder legacy/extended columns above)
+    case description
+    case variant
+    case color
+    case size
+    case material
+
     var id: String { rawValue }
 
     var headerTitle: String {
@@ -71,10 +78,15 @@ enum CSVExportColumn: String, CaseIterable, Codable, Identifiable {
         case .exportDate: return "Export Date"
         case .fileFormat: return "File Format"
         case .resolution: return "Resolution"
+        case .description: return "Description"
+        case .variant: return "Variant"
+        case .color: return "Color"
+        case .size: return "Size"
+        case .material: return "Material"
         }
     }
 
-    /// Default column order: legacy columns first, then extended seller columns.
+    /// Default column order: legacy columns first, then extended seller columns, then Phase E catalog.
     static let packageDefault: [CSVExportColumn] = {
         let legacy: [CSVExportColumn] = [
             .sequence, .identifier, .filename, .namePrefix, .imageExt, .upc, .angle, .capturedAt,
@@ -85,7 +97,10 @@ enum CSVExportColumn: String, CaseIterable, Codable, Identifiable {
             .sku, .productName, .brand, .category, .marketplace, .width, .height, .backgroundType,
             .enhancementApplied, .shadowApplied, .exportDate, .fileFormat, .resolution,
         ]
-        return legacy + extended
+        let phaseE: [CSVExportColumn] = [
+            .description, .variant, .color, .size, .material,
+        ]
+        return legacy + extended + phaseE
     }()
 }
 
@@ -98,6 +113,7 @@ struct CSVExportRowContext {
     let exportWidth: Int
     let exportHeight: Int
     let marketplaceProfile: MarketplaceExportProfileID
+    var exportPresetName: String = MarketplaceExportProfileID.custom.displayName
     let brandName: String
     let exportDate: Date
     /// When present, metadata drives CSV column values (source of truth).
@@ -185,7 +201,7 @@ enum CSVExporter {
             CSVExportColumn.brand.rawValue: productMeta.brand.isEmpty ? row.brandName : productMeta.brand,
             CSVExportColumn.category.rawValue: productMeta.category,
             CSVExportColumn.marketplace.rawValue: productMeta.marketplace.isEmpty
-                ? row.marketplaceProfile.displayName
+                ? row.exportPresetName
                 : productMeta.marketplace,
             CSVExportColumn.width.rawValue: String(row.exportWidth),
             CSVExportColumn.height.rawValue: String(row.exportHeight),
@@ -195,6 +211,11 @@ enum CSVExporter {
             CSVExportColumn.exportDate.rawValue: exportDateFormatter.string(from: row.exportDate),
             CSVExportColumn.fileFormat.rawValue: row.format.fileExtension.uppercased(),
             CSVExportColumn.resolution.rawValue: resolution,
+            CSVExportColumn.description.rawValue: productMeta.description,
+            CSVExportColumn.variant.rawValue: productMeta.variant,
+            CSVExportColumn.color.rawValue: productMeta.color,
+            CSVExportColumn.size.rawValue: productMeta.size,
+            CSVExportColumn.material.rawValue: productMeta.material,
         ]
     }
 
@@ -233,7 +254,7 @@ enum CSVExporter {
             CSVExportColumn.productName.rawValue: FileNameRules.baseName(for: product, namingMode: row.namingMode),
             CSVExportColumn.brand.rawValue: row.brandName,
             CSVExportColumn.category.rawValue: "",
-            CSVExportColumn.marketplace.rawValue: row.marketplaceProfile.displayName,
+            CSVExportColumn.marketplace.rawValue: row.exportPresetName,
             CSVExportColumn.width.rawValue: String(row.exportWidth),
             CSVExportColumn.height.rawValue: String(row.exportHeight),
             CSVExportColumn.backgroundType.rawValue: backgroundType,
@@ -242,6 +263,11 @@ enum CSVExporter {
             CSVExportColumn.exportDate.rawValue: exportDateFormatter.string(from: row.exportDate),
             CSVExportColumn.fileFormat.rawValue: row.format.fileExtension.uppercased(),
             CSVExportColumn.resolution.rawValue: resolution,
+            CSVExportColumn.description.rawValue: "",
+            CSVExportColumn.variant.rawValue: "",
+            CSVExportColumn.color.rawValue: "",
+            CSVExportColumn.size.rawValue: "",
+            CSVExportColumn.material.rawValue: "",
         ]
     }
 

@@ -695,10 +695,6 @@ struct CapturedProduct: Identifiable {
     let adjustAutoEnhance: Bool
     /// Lightroom-lite tone row (exposure / contrast / highlights / shadows / vibrance / warmth).
     let toneAdjustments: ManualToneAdjustments
-    /// Cutout edge feather 0…1 (0 = hard Vision edge, 1 = soft studio matte).
-    let cutoutFeather: Double
-    /// Optional grayscale brush mask (PNG) multiplied into the Vision cutout mask. White = keep, black = remove.
-    let cutoutBrushMaskData: Data?
     /// Soft synthetic studio shadow under the cutout (after background removal).
     let studioShadow: SoftSyntheticShadowSettings
     let preUpscaleCanvasWidth: Int?
@@ -719,8 +715,20 @@ struct CapturedProduct: Identifiable {
     let isCompositeBundle: Bool
     /// JSON-encoded `CompositeBundleLayout` for grouped cover items.
     let compositeLayoutData: Data?
+    /// JSON-encoded `ProductLoupeLayout` overlays (editable magnification loupes).
+    let loupeLayoutData: Data?
     /// When true, skip session Brand Mark on this item even if Brand Mark is enabled globally.
     let suppressBrandMark: Bool
+    /// True when Markup or another raster preview was committed — high-res re-render cannot reconstruct it.
+    let hasCommittedRasterPreview: Bool
+    /// True when de-fringe sharpen was applied to the processed preview — not yet reproducible at export.
+    let hasDefringeSharpenApplied: Bool
+    /// Resolution lineage metadata for source/proxy/preview assets (nil on legacy queue items).
+    let imagePipelineProfile: ImagePipelineProfile?
+    /// Increments on each capture/replace so stale async quality results cannot attach.
+    let captureRevision: Int
+    /// Compact persisted capture-sharpness snapshot. Nil on legacy items and while analysis is pending.
+    let captureQualitySnapshot: CaptureQualitySnapshot?
 
     var resolvedBackgroundFillSpec: BackgroundFillSpec {
         BackgroundFillSpec.decoded(from: backgroundFillData)
@@ -733,6 +741,12 @@ struct CapturedProduct: Identifiable {
     var compositeBundleLayout: CompositeBundleLayout? {
         CompositeBundleLayout.decoded(from: compositeLayoutData)
     }
+
+    var loupeLayout: ProductLoupeLayout {
+        ProductLoupeLayout.decoded(from: loupeLayoutData) ?? .empty
+    }
+
+    var hasLoupes: Bool { !loupeLayout.isEmpty }
 
     /// Grouped cover when flagged or layout JSON is present (covers legacy/partial metadata).
     var isGroupedCoverItem: Bool {
@@ -763,8 +777,6 @@ struct CapturedProduct: Identifiable {
         photoFilterIntensity: Double = 1.0,
         adjustAutoEnhance: Bool = false,
         toneAdjustments: ManualToneAdjustments = .neutral,
-        cutoutFeather: Double = 0.35,
-        cutoutBrushMaskData: Data? = nil,
         studioShadow: SoftSyntheticShadowSettings = .studioDefault,
         preUpscaleCanvasWidth: Int? = nil,
         preUpscaleCanvasHeight: Int? = nil,
@@ -779,7 +791,13 @@ struct CapturedProduct: Identifiable {
         upscaled: Bool = false,
         isCompositeBundle: Bool = false,
         compositeLayoutData: Data? = nil,
-        suppressBrandMark: Bool = false
+        loupeLayoutData: Data? = nil,
+        suppressBrandMark: Bool = false,
+        hasCommittedRasterPreview: Bool = false,
+        hasDefringeSharpenApplied: Bool = false,
+        imagePipelineProfile: ImagePipelineProfile? = nil,
+        captureRevision: Int = 0,
+        captureQualitySnapshot: CaptureQualitySnapshot? = nil
     ) {
         self.id = id
         self.sequence = sequence
@@ -804,8 +822,6 @@ struct CapturedProduct: Identifiable {
         self.photoFilterIntensity = min(1, max(0, photoFilterIntensity))
         self.adjustAutoEnhance = adjustAutoEnhance
         self.toneAdjustments = toneAdjustments
-        self.cutoutFeather = min(1, max(0, cutoutFeather))
-        self.cutoutBrushMaskData = cutoutBrushMaskData
         self.studioShadow = studioShadow.clamped()
         self.preUpscaleCanvasWidth = preUpscaleCanvasWidth
         self.preUpscaleCanvasHeight = preUpscaleCanvasHeight
@@ -820,7 +836,13 @@ struct CapturedProduct: Identifiable {
         self.upscaled = upscaled
         self.isCompositeBundle = isCompositeBundle
         self.compositeLayoutData = compositeLayoutData
+        self.loupeLayoutData = loupeLayoutData
         self.suppressBrandMark = suppressBrandMark
+        self.hasCommittedRasterPreview = hasCommittedRasterPreview
+        self.hasDefringeSharpenApplied = hasDefringeSharpenApplied
+        self.imagePipelineProfile = imagePipelineProfile
+        self.captureRevision = max(0, captureRevision)
+        self.captureQualitySnapshot = captureQualitySnapshot
     }
 
     var filename: String {
@@ -893,8 +915,6 @@ struct CapturedProduct: Identifiable {
             photoFilterIntensity: photoFilterIntensity,
             adjustAutoEnhance: adjustAutoEnhance,
             toneAdjustments: toneAdjustments,
-            cutoutFeather: cutoutFeather,
-            cutoutBrushMaskData: cutoutBrushMaskData,
             studioShadow: studioShadow,
             preUpscaleCanvasWidth: preUpscaleCanvasWidth,
             preUpscaleCanvasHeight: preUpscaleCanvasHeight,
@@ -909,13 +929,22 @@ struct CapturedProduct: Identifiable {
             upscaled: upscaled,
             isCompositeBundle: isCompositeBundle,
             compositeLayoutData: compositeLayoutData,
-            suppressBrandMark: suppressBrandMark
+            loupeLayoutData: loupeLayoutData,
+            suppressBrandMark: suppressBrandMark,
+            hasCommittedRasterPreview: hasCommittedRasterPreview,
+            hasDefringeSharpenApplied: hasDefringeSharpenApplied,
+            imagePipelineProfile: imagePipelineProfile,
+            captureRevision: captureRevision,
+            captureQualitySnapshot: captureQualitySnapshot
         )
     }
 
     /// Replaces only the processed display bitmap — preserves fill, composite, and original metadata.
-    func replacingProcessedImage(_ newImage: UIImage) -> CapturedProduct {
-        CapturedProduct(
+    func replacingProcessedImage(_ newImage: UIImage, markProcessedDirty: Bool = true) -> CapturedProduct {
+        if markProcessedDirty {
+            SessionDiskStore.markProcessedImageDirty(id)
+        }
+        return CapturedProduct(
             id: id,
             sequence: sequence,
             upc: upc,
@@ -939,8 +968,6 @@ struct CapturedProduct: Identifiable {
             photoFilterIntensity: photoFilterIntensity,
             adjustAutoEnhance: adjustAutoEnhance,
             toneAdjustments: toneAdjustments,
-            cutoutFeather: cutoutFeather,
-            cutoutBrushMaskData: cutoutBrushMaskData,
             studioShadow: studioShadow,
             preUpscaleCanvasWidth: preUpscaleCanvasWidth,
             preUpscaleCanvasHeight: preUpscaleCanvasHeight,
@@ -955,7 +982,161 @@ struct CapturedProduct: Identifiable {
             upscaled: upscaled,
             isCompositeBundle: isCompositeBundle,
             compositeLayoutData: compositeLayoutData,
-            suppressBrandMark: suppressBrandMark
+            loupeLayoutData: loupeLayoutData,
+            suppressBrandMark: suppressBrandMark,
+            hasCommittedRasterPreview: hasCommittedRasterPreview,
+            hasDefringeSharpenApplied: hasDefringeSharpenApplied,
+            imagePipelineProfile: imagePipelineProfile,
+            captureRevision: captureRevision,
+            captureQualitySnapshot: captureQualitySnapshot
+        )
+    }
+
+
+    func withLoupeLayoutData(_ data: Data?) -> CapturedProduct {
+        CapturedProduct(
+            id: id,
+            sequence: sequence,
+            upc: upc,
+            angle: angle,
+            multiAngleOrdinal: multiAngleOrdinal,
+            image: image,
+            originalImage: originalImage,
+            uncompressedOriginalImage: uncompressedOriginalImage,
+            capturedAt: capturedAt,
+            backgroundRemoved: backgroundRemoved,
+            duplicateCopyIndex: duplicateCopyIndex,
+            polishEnabled: polishEnabled,
+            enhancementMode: enhancementMode,
+            studioAIStrength: studioAIStrength,
+            canvasWidth: canvasWidth,
+            canvasHeight: canvasHeight,
+            rotationDegrees: rotationDegrees,
+            flipHorizontal: flipHorizontal,
+            flipVertical: flipVertical,
+            photoFilter: photoFilter,
+            photoFilterIntensity: photoFilterIntensity,
+            adjustAutoEnhance: adjustAutoEnhance,
+            toneAdjustments: toneAdjustments,
+            studioShadow: studioShadow,
+            preUpscaleCanvasWidth: preUpscaleCanvasWidth,
+            preUpscaleCanvasHeight: preUpscaleCanvasHeight,
+            preUpscaleEnhancementMode: preUpscaleEnhancementMode,
+            preUpscaleStudioAIStrength: preUpscaleStudioAIStrength,
+            fillRatio: fillRatio,
+            backgroundColor: backgroundColor,
+            secondaryBackgroundColor: secondaryBackgroundColor,
+            backgroundStyle: backgroundStyle,
+            gradientColorHexes: gradientColorHexes,
+            backgroundFillData: backgroundFillData,
+            upscaled: upscaled,
+            isCompositeBundle: isCompositeBundle,
+            compositeLayoutData: compositeLayoutData,
+            loupeLayoutData: data,
+            suppressBrandMark: suppressBrandMark,
+            hasCommittedRasterPreview: hasCommittedRasterPreview,
+            hasDefringeSharpenApplied: hasDefringeSharpenApplied,
+            imagePipelineProfile: imagePipelineProfile,
+            captureRevision: captureRevision,
+            captureQualitySnapshot: captureQualitySnapshot
+        )
+    }
+
+    func withImagePipelineProfile(_ profile: ImagePipelineProfile?) -> CapturedProduct {
+        CapturedProduct(
+            id: id,
+            sequence: sequence,
+            upc: upc,
+            angle: angle,
+            multiAngleOrdinal: multiAngleOrdinal,
+            image: image,
+            originalImage: originalImage,
+            uncompressedOriginalImage: uncompressedOriginalImage,
+            capturedAt: capturedAt,
+            backgroundRemoved: backgroundRemoved,
+            duplicateCopyIndex: duplicateCopyIndex,
+            polishEnabled: polishEnabled,
+            enhancementMode: enhancementMode,
+            studioAIStrength: studioAIStrength,
+            canvasWidth: canvasWidth,
+            canvasHeight: canvasHeight,
+            rotationDegrees: rotationDegrees,
+            flipHorizontal: flipHorizontal,
+            flipVertical: flipVertical,
+            photoFilter: photoFilter,
+            photoFilterIntensity: photoFilterIntensity,
+            adjustAutoEnhance: adjustAutoEnhance,
+            toneAdjustments: toneAdjustments,
+            studioShadow: studioShadow,
+            preUpscaleCanvasWidth: preUpscaleCanvasWidth,
+            preUpscaleCanvasHeight: preUpscaleCanvasHeight,
+            preUpscaleEnhancementMode: preUpscaleEnhancementMode,
+            preUpscaleStudioAIStrength: preUpscaleStudioAIStrength,
+            fillRatio: fillRatio,
+            backgroundColor: backgroundColor,
+            secondaryBackgroundColor: secondaryBackgroundColor,
+            backgroundStyle: backgroundStyle,
+            gradientColorHexes: gradientColorHexes,
+            backgroundFillData: backgroundFillData,
+            upscaled: upscaled,
+            isCompositeBundle: isCompositeBundle,
+            compositeLayoutData: compositeLayoutData,
+            loupeLayoutData: loupeLayoutData,
+            suppressBrandMark: suppressBrandMark,
+            hasCommittedRasterPreview: hasCommittedRasterPreview,
+            hasDefringeSharpenApplied: hasDefringeSharpenApplied,
+            imagePipelineProfile: profile,
+            captureRevision: captureRevision,
+            captureQualitySnapshot: captureQualitySnapshot
+        )
+    }
+
+    func withDefringeSharpenApplied(_ applied: Bool = true) -> CapturedProduct {
+        CapturedProduct(
+            id: id,
+            sequence: sequence,
+            upc: upc,
+            angle: angle,
+            multiAngleOrdinal: multiAngleOrdinal,
+            image: image,
+            originalImage: originalImage,
+            uncompressedOriginalImage: uncompressedOriginalImage,
+            capturedAt: capturedAt,
+            backgroundRemoved: backgroundRemoved,
+            duplicateCopyIndex: duplicateCopyIndex,
+            polishEnabled: polishEnabled,
+            enhancementMode: enhancementMode,
+            studioAIStrength: studioAIStrength,
+            canvasWidth: canvasWidth,
+            canvasHeight: canvasHeight,
+            rotationDegrees: rotationDegrees,
+            flipHorizontal: flipHorizontal,
+            flipVertical: flipVertical,
+            photoFilter: photoFilter,
+            photoFilterIntensity: photoFilterIntensity,
+            adjustAutoEnhance: adjustAutoEnhance,
+            toneAdjustments: toneAdjustments,
+            studioShadow: studioShadow,
+            preUpscaleCanvasWidth: preUpscaleCanvasWidth,
+            preUpscaleCanvasHeight: preUpscaleCanvasHeight,
+            preUpscaleEnhancementMode: preUpscaleEnhancementMode,
+            preUpscaleStudioAIStrength: preUpscaleStudioAIStrength,
+            fillRatio: fillRatio,
+            backgroundColor: backgroundColor,
+            secondaryBackgroundColor: secondaryBackgroundColor,
+            backgroundStyle: backgroundStyle,
+            gradientColorHexes: gradientColorHexes,
+            backgroundFillData: backgroundFillData,
+            upscaled: upscaled,
+            isCompositeBundle: isCompositeBundle,
+            compositeLayoutData: compositeLayoutData,
+            loupeLayoutData: loupeLayoutData,
+            suppressBrandMark: suppressBrandMark,
+            hasCommittedRasterPreview: hasCommittedRasterPreview,
+            hasDefringeSharpenApplied: applied,
+            imagePipelineProfile: imagePipelineProfile,
+            captureRevision: captureRevision,
+            captureQualitySnapshot: captureQualitySnapshot
         )
     }
 
@@ -968,6 +1149,55 @@ struct CapturedProduct: Identifiable {
     func evictingProcessedFromMemory() -> CapturedProduct {
         guard !isProcessedEvicted else { return self }
         return replacingProcessedImage(Self.diskBackedOriginalPlaceholder)
+    }
+
+    func withCaptureQualitySnapshot(_ snapshot: CaptureQualitySnapshot?, revision: Int? = nil) -> CapturedProduct {
+        CapturedProduct(
+            id: id,
+            sequence: sequence,
+            upc: upc,
+            angle: angle,
+            multiAngleOrdinal: multiAngleOrdinal,
+            image: image,
+            originalImage: originalImage,
+            uncompressedOriginalImage: uncompressedOriginalImage,
+            capturedAt: capturedAt,
+            backgroundRemoved: backgroundRemoved,
+            duplicateCopyIndex: duplicateCopyIndex,
+            polishEnabled: polishEnabled,
+            enhancementMode: enhancementMode,
+            studioAIStrength: studioAIStrength,
+            canvasWidth: canvasWidth,
+            canvasHeight: canvasHeight,
+            rotationDegrees: rotationDegrees,
+            flipHorizontal: flipHorizontal,
+            flipVertical: flipVertical,
+            photoFilter: photoFilter,
+            photoFilterIntensity: photoFilterIntensity,
+            adjustAutoEnhance: adjustAutoEnhance,
+            toneAdjustments: toneAdjustments,
+            studioShadow: studioShadow,
+            preUpscaleCanvasWidth: preUpscaleCanvasWidth,
+            preUpscaleCanvasHeight: preUpscaleCanvasHeight,
+            preUpscaleEnhancementMode: preUpscaleEnhancementMode,
+            preUpscaleStudioAIStrength: preUpscaleStudioAIStrength,
+            fillRatio: fillRatio,
+            backgroundColor: backgroundColor,
+            secondaryBackgroundColor: secondaryBackgroundColor,
+            backgroundStyle: backgroundStyle,
+            gradientColorHexes: gradientColorHexes,
+            backgroundFillData: backgroundFillData,
+            upscaled: upscaled,
+            isCompositeBundle: isCompositeBundle,
+            compositeLayoutData: compositeLayoutData,
+            loupeLayoutData: loupeLayoutData,
+            suppressBrandMark: suppressBrandMark,
+            hasCommittedRasterPreview: hasCommittedRasterPreview,
+            hasDefringeSharpenApplied: hasDefringeSharpenApplied,
+            imagePipelineProfile: imagePipelineProfile,
+            captureRevision: revision ?? captureRevision,
+            captureQualitySnapshot: snapshot
+        )
     }
 }
 
@@ -1008,20 +1238,44 @@ enum QueueImageResolver {
     }
 
     /// Display / export bitmap — reloads from disk after memory-pressure eviction.
+    /// Applies committed loupe overlays when present.
     static func processedDisplay(for product: CapturedProduct) -> UIImage {
-        if !product.isProcessedEvicted { return product.image }
-        if let fromDisk = SessionDiskStore.loadProcessedImage(id: product.id) {
-            return fromDisk
+        let base: UIImage
+        if !product.isProcessedEvicted {
+            base = product.image
+        } else if let fromDisk = SessionDiskStore.loadProcessedImage(id: product.id) {
+            base = fromDisk
+        } else {
+            base = product.image
         }
-        return product.image
+        return applyingLoupes(base, for: product)
     }
 
     static func processedDisplay(for product: CapturedProduct) async -> UIImage {
-        if !product.isProcessedEvicted { return product.image }
-        let fromDisk = await Task.detached(priority: .utility) {
-            autoreleasepool { SessionDiskStore.loadProcessedImage(id: product.id) }
+        let base: UIImage
+        if !product.isProcessedEvicted {
+            base = product.image
+        } else {
+            let fromDisk = await Task.detached(priority: .utility) {
+                autoreleasepool { SessionDiskStore.loadProcessedImage(id: product.id) }
+            }.value
+            base = fromDisk ?? product.image
+        }
+        if !product.hasLoupes { return base }
+        let productID = product.id
+        let layout = product.loupeLayout
+        return await Task.detached(priority: .userInitiated) {
+            LoupeCompositeCache.composited(base: base, productID: productID, layout: layout)
         }.value
-        return fromDisk ?? product.image
+    }
+
+    static func applyingLoupes(_ image: UIImage, for product: CapturedProduct) -> UIImage {
+        guard product.hasLoupes else { return image }
+        return LoupeCompositeCache.composited(
+            base: image,
+            productID: product.id,
+            layout: product.loupeLayout
+        )
     }
 
     /// Pixel dimensions without decoding the full original bitmap (used for layout math when evicted).
@@ -1038,6 +1292,30 @@ enum QueueImageResolver {
             return CGSize(width: w, height: h)
         }
         return product.image.size
+    }
+
+    /// Full-resolution source master preserved on disk for new captures/imports (Phase 1+).
+    static func sourceMaster(for product: CapturedProduct) -> UIImage? {
+        guard product.imagePipelineProfile?.hasSourceMasterFile == true else { return nil }
+        return SessionDiskStore.loadSourceMasterImage(id: product.id)
+    }
+
+    static func sourceMaster(for product: CapturedProduct) async -> UIImage? {
+        guard product.imagePipelineProfile?.hasSourceMasterFile == true else { return nil }
+        return await Task.detached(priority: .utility) {
+            autoreleasepool { SessionDiskStore.loadSourceMasterImage(id: product.id) }
+        }.value
+    }
+
+    static func sourceMasterPixelSize(for product: CapturedProduct) -> CGSize? {
+        guard product.imagePipelineProfile?.hasSourceMasterFile == true else { return nil }
+        if let profile = product.imagePipelineProfile,
+           let w = profile.sourceMasterPixelWidth,
+           let h = profile.sourceMasterPixelHeight,
+           w > 0, h > 0 {
+            return CGSize(width: w, height: h)
+        }
+        return SessionDiskStore.sourceMasterPixelSize(for: product.id)
     }
 }
 
@@ -1373,6 +1651,7 @@ final class CaptureSessionStore: ObservableObject {
         static let outputFillRatio = "outputFillRatio"
         static let compressBeforeShare = "compressBeforeShare"
         static let jpegQuality = "jpegQuality"
+        static let exportConfigurationDefaults = "exportConfigurationDefaults"
         static let lastUsedUPC = "lastUsedUPC"
         static let barcodeHistory = "barcodeHistory"
         static let preferredCameraDevice = "preferredCameraDevice"
@@ -1422,8 +1701,8 @@ final class CaptureSessionStore: ObservableObject {
         }
     }
 
-    private func metadataMarketplaceName() -> String {
-        MarketplaceExportProfileID.from(exportChannel: exportChannelProfile).displayName
+    private     func metadataMarketplaceName() -> String {
+        exportDefaults.resolutionPreset.displayName
     }
 
     private func syncMetadataFromProducts() {
@@ -1441,8 +1720,13 @@ final class CaptureSessionStore: ObservableObject {
         persistSaveGeneration &+= 1
         let gen = persistSaveGeneration
         let snapshot = products
-        let work = DispatchWorkItem { [gen] in
-            SessionDiskStore.saveQueue(snapshot, generation: gen)
+        let manifestOnly = !SessionDiskStore.hasDirtyProcessedImages(in: snapshot)
+        let work = DispatchWorkItem { [gen, manifestOnly] in
+            if manifestOnly {
+                SessionDiskStore.saveManifestOnly(snapshot, generation: gen)
+            } else {
+                SessionDiskStore.saveQueue(snapshot, generation: gen)
+            }
         }
         persistWorkItem = work
         if debounce <= 0 {
@@ -1469,12 +1753,17 @@ final class CaptureSessionStore: ObservableObject {
     }
 
     /// Immediately persists one queue item (images + manifest) on a background queue — survives crash.
-    private func persistQueueItemImmediately(productID: UUID) {
+    private func persistQueueItemImmediately(productID: UUID, sourceMasterData: Data? = nil) {
         guard let product = products.first(where: { $0.id == productID }) else { return }
         persistSaveGeneration &+= 1
         let gen = persistSaveGeneration
         let snapshot = products
-        SessionDiskStore.appendProductAndManifest(product, allProducts: snapshot, generation: gen) { [weak self] in
+        SessionDiskStore.appendProductAndManifest(
+            product,
+            allProducts: snapshot,
+            generation: gen,
+            sourceMasterData: sourceMasterData
+        ) { [weak self] in
             DispatchQueue.main.async {
                 self?.evictPersistedOriginalFromMemory(productID: productID)
             }
@@ -1487,9 +1776,14 @@ final class CaptureSessionStore: ObservableObject {
         persistSaveGeneration &+= 1
         let gen = persistSaveGeneration
         let snapshot = products
+        let manifestOnly = !SessionDiskStore.hasDirtyProcessedImages(in: snapshot)
         metadataManager.flushToDisk()
         DispatchQueue.global(qos: .userInitiated).async {
-            SessionDiskStore.saveQueueAndWait(snapshot, generation: gen, pruneStaleFiles: true)
+            if manifestOnly {
+                SessionDiskStore.saveManifestOnly(snapshot, generation: gen, waitUntilDone: true)
+            } else {
+                SessionDiskStore.saveQueueAndWait(snapshot, generation: gen, pruneStaleFiles: !manifestOnly)
+            }
         }
     }
 
@@ -1501,6 +1795,17 @@ final class CaptureSessionStore: ObservableObject {
         guard SessionDiskStore.originalImageFileURL(for: productID) != nil else { return }
         sessionPersistenceSuspendDepth += 1
         products[idx] = current.evictingOriginalFromMemory()
+        sessionPersistenceSuspendDepth = max(0, sessionPersistenceSuspendDepth - 1)
+    }
+
+    /// Restores source-master / processing lineage when on-disk assets outlive a dropped in-memory profile.
+    func repairImagePipelineLineageIfNeeded(for productID: UUID) {
+        guard let idx = products.firstIndex(where: { $0.id == productID }) else { return }
+        let current = products[idx]
+        guard let repaired = ImageAssetPipeline.repairedProfile(for: current) else { return }
+        guard current.imagePipelineProfile != repaired else { return }
+        sessionPersistenceSuspendDepth += 1
+        products[idx] = current.withImagePipelineProfile(repaired)
         sessionPersistenceSuspendDepth = max(0, sessionPersistenceSuspendDepth - 1)
     }
 
@@ -1547,6 +1852,7 @@ final class CaptureSessionStore: ObservableObject {
     }
 
     /// Reloads a processed bitmap into the queue array (preview / share).
+    /// Prefer `ensureProcessedImageInMemoryAsync` on interactive paths — this variant may decode on the caller’s thread.
     @discardableResult
     func ensureProcessedImageInMemory(productID: UUID) -> UIImage? {
         guard let idx = products.firstIndex(where: { $0.id == productID }) else { return nil }
@@ -1554,7 +1860,27 @@ final class CaptureSessionStore: ObservableObject {
         if !current.isProcessedEvicted { return current.image }
         guard let loaded = SessionDiskStore.loadProcessedImage(id: productID) else { return nil }
         sessionPersistenceSuspendDepth += 1
-        products[idx] = current.replacingProcessedImage(loaded)
+        products[idx] = current.replacingProcessedImage(loaded, markProcessedDirty: false)
+        sessionPersistenceSuspendDepth = max(0, sessionPersistenceSuspendDepth - 1)
+        return loaded
+    }
+
+    /// Reloads an evicted processed bitmap off the main thread, then installs it on the MainActor.
+    @MainActor
+    @discardableResult
+    func ensureProcessedImageInMemoryAsync(productID: UUID) async -> UIImage? {
+        guard let idx = products.firstIndex(where: { $0.id == productID }) else { return nil }
+        let current = products[idx]
+        if !current.isProcessedEvicted { return current.image }
+        let loaded = await Task.detached(priority: .userInitiated) {
+            autoreleasepool { SessionDiskStore.loadProcessedImage(id: productID) }
+        }.value
+        guard let loaded else { return nil }
+        guard let freshIdx = products.firstIndex(where: { $0.id == productID }) else { return loaded }
+        let latest = products[freshIdx]
+        if !latest.isProcessedEvicted { return latest.image }
+        sessionPersistenceSuspendDepth += 1
+        products[freshIdx] = latest.replacingProcessedImage(loaded, markProcessedDirty: false)
         sessionPersistenceSuspendDepth = max(0, sessionPersistenceSuspendDepth - 1)
         return loaded
     }
@@ -1565,6 +1891,7 @@ final class CaptureSessionStore: ObservableObject {
         ImageProcessor.clearCutoutCache()
         StylePreviewThumbnailCache.shared.removeAll()
         QueueRowThumbnailCache.removeAll()
+        LoupeCompositeCache.removeAll()
         evictAllPersistedOriginalsFromMemory()
         // Evict at every level (including `.normal`) — fast+good profile favors keeping
         // fewer processed bitmaps resident over maximizing in-memory hit rate.
@@ -1711,6 +2038,8 @@ final class CaptureSessionStore: ObservableObject {
         try? await Task.sleep(nanoseconds: 32_000_000)
     }
     @Published var currentImage: UIImage?
+    /// Full-resolution picker image retained until queue insert (not decoded after disk persist).
+    var pendingSourceMasterImage: UIImage?
     @Published var currentUPC: String = ""
     @Published var captureMode: CaptureMode = .batch
 
@@ -1869,19 +2198,55 @@ final class CaptureSessionStore: ObservableObject {
     @Published var currentMultiAngleIdentifier: String = ""
     /// Photos captured for the current multi-angle product before the shared UPC/name is assigned.
     @Published private(set) var pendingMultiAngleCaptures: [PendingMultiAngleCapture] = []
+    @Published private(set) var pendingCaptureQuality: CaptureQualitySnapshot?
+    @Published private(set) var pendingCaptureRevision: Int = 0
+
+    private var pendingCaptureAnalysisID: UUID?
+    private var captureAnalysisIDByProductID: [UUID: UUID] = [:]
 
     struct PendingMultiAngleCapture: Identifiable {
         let id: UUID
         let angle: ProductAngle
         let ordinal: Int
         let image: UIImage
+        let sourceMasterImage: UIImage?
+        let analysisID: UUID?
+        let captureRevision: Int
+        var qualitySnapshot: CaptureQualitySnapshot?
 
-        init(id: UUID = UUID(), angle: ProductAngle, ordinal: Int, image: UIImage) {
+        init(
+            id: UUID = UUID(),
+            angle: ProductAngle,
+            ordinal: Int,
+            image: UIImage,
+            sourceMasterImage: UIImage? = nil,
+            analysisID: UUID? = nil,
+            captureRevision: Int = 0,
+            qualitySnapshot: CaptureQualitySnapshot? = nil
+        ) {
             self.id = id
             self.angle = angle
             self.ordinal = ordinal
             self.image = image
+            self.sourceMasterImage = sourceMasterImage
+            self.analysisID = analysisID
+            self.captureRevision = captureRevision
+            self.qualitySnapshot = qualitySnapshot
         }
+    }
+
+    var shouldShowSoftPhotoWarning: Bool {
+        if pendingCaptureQuality?.shouldShowCaptureWarning == true, currentImage != nil {
+            return true
+        }
+        if let last = pendingMultiAngleCaptures.last, last.qualitySnapshot?.shouldShowCaptureWarning == true {
+            return true
+        }
+        return false
+    }
+
+    var shouldHoldBatchAutoOpenForSoftWarning: Bool {
+        shouldShowSoftPhotoWarning
     }
 
     @Published var vibrateEnabled = UserDefaults.standard.object(forKey: DefaultsKey.vibrateEnabled) as? Bool ?? true {
@@ -2261,19 +2626,24 @@ final class CaptureSessionStore: ObservableObject {
     }
     @Published var jpegQuality = {
         let stored = UserDefaults.standard.double(forKey: DefaultsKey.jpegQuality)
-        if stored == 0 { return 0.98 }
+        if stored == 0 { return ExportQualityPreset.recommended.jpegQuality }
         return min(1.0, max(0.85, stored))
     }() {
         didSet { UserDefaults.standard.set(jpegQuality, forKey: DefaultsKey.jpegQuality) }
     }
 
+    /// Default resolution + JPEG quality for production export and Queue metadata.
+    @Published var exportDefaults: ExportConfiguration = ExportConfigurationStore.load() {
+        didSet {
+            ExportConfigurationStore.save(exportDefaults)
+            jpegQuality = exportDefaults.jpegQuality
+        }
+    }
+
     /// Prevents profile → custom bounce while applying a channel preset.
     private var isApplyingExportChannelProfile = false
 
-    @Published var exportChannelProfile: ExportChannelProfile = {
-        let raw = UserDefaults.standard.string(forKey: "exportChannelProfile") ?? ""
-        return ExportChannelProfile(rawValue: raw) ?? .custom
-    }() {
+    @Published var exportChannelProfile: ExportChannelProfile = .custom {
         didSet { UserDefaults.standard.set(exportChannelProfile.rawValue, forKey: "exportChannelProfile") }
     }
 
@@ -2606,8 +2976,6 @@ final class CaptureSessionStore: ObservableObject {
                     photoFilterIntensity: src.photoFilterIntensity,
                     adjustAutoEnhance: src.adjustAutoEnhance,
                     toneAdjustments: src.toneAdjustments,
-                    cutoutFeather: src.cutoutFeather,
-                    cutoutBrushMaskData: row.cutoutBrushMaskData,
                     studioShadow: src.studioShadow,
                     applyBrandMark: !row.suppressBrandMark,
                     imageNameText: brandKitImageNameText(for: row),
@@ -2637,6 +3005,10 @@ final class CaptureSessionStore: ObservableObject {
                     product: p
                 )
                 #endif
+                let lineage = ImageAssetPipeline.LineagePreservation.forReprocess(
+                    of: p,
+                    previewRender: processed.image
+                )
                 products[i] = CapturedProduct(
                     id: p.id,
                     sequence: p.sequence,
@@ -2645,7 +3017,7 @@ final class CaptureSessionStore: ObservableObject {
                     multiAngleOrdinal: p.multiAngleOrdinal,
                     image: processed.image,
                     originalImage: p.originalImage,
-                    uncompressedOriginalImage: p.uncompressedOriginalImage,
+                    uncompressedOriginalImage: lineage.uncompressedOriginalImage,
                     capturedAt: p.capturedAt,
                     backgroundRemoved: processed.didRemoveBackground,
                     duplicateCopyIndex: p.duplicateCopyIndex,
@@ -2661,8 +3033,6 @@ final class CaptureSessionStore: ObservableObject {
                     photoFilterIntensity: src.photoFilterIntensity,
                     adjustAutoEnhance: src.adjustAutoEnhance,
                     toneAdjustments: src.toneAdjustments,
-                    cutoutFeather: src.cutoutFeather,
-                    cutoutBrushMaskData: p.cutoutBrushMaskData,
                     studioShadow: src.studioShadow,
                     preUpscaleCanvasWidth: p.preUpscaleCanvasWidth,
                     preUpscaleCanvasHeight: p.preUpscaleCanvasHeight,
@@ -2677,7 +3047,13 @@ final class CaptureSessionStore: ObservableObject {
                     upscaled: p.upscaled,
                     isCompositeBundle: p.isCompositeBundle,
                     compositeLayoutData: p.compositeLayoutData,
-                    suppressBrandMark: p.suppressBrandMark
+                    loupeLayoutData: p.loupeLayoutData,
+                    suppressBrandMark: p.suppressBrandMark,
+                    hasCommittedRasterPreview: lineage.hasCommittedRasterPreview,
+                    hasDefringeSharpenApplied: lineage.hasDefringeSharpenApplied,
+                    imagePipelineProfile: lineage.imagePipelineProfile,
+                    captureRevision: p.captureRevision,
+                    captureQualitySnapshot: p.captureQualitySnapshot
                 )
                 if total > 1 { await pauseBetweenBulkExportSteps() }
             }
@@ -2712,7 +3088,7 @@ final class CaptureSessionStore: ObservableObject {
                     product: cur
                 )
                 #endif
-                self.products[i] = cur.replacingProcessedImage(refined)
+                self.products[i] = cur.replacingProcessedImage(refined).withDefringeSharpenApplied(true)
                 SessionDiskStore.writeProcessedImage(refined, for: productId, reason: "applyDefringeSharpen")
                 StylePreviewCacheRevisionStore.shared.invalidate(productID: productId, reason: "defringe")
                 QueueRowThumbnailCache.removeAll()
@@ -2764,18 +3140,22 @@ final class CaptureSessionStore: ObservableObject {
 
     func resetCurrent(keepMultiAngleIdentifier: Bool = false) {
         currentImage = nil
+        pendingSourceMasterImage = nil
         currentUPC = ""
         if !keepMultiAngleIdentifier { currentMultiAngleIdentifier = "" }
         selectedAngle = multiAngleEnabled ? currentCaptureAngle : .none
+        clearPendingCaptureQuality()
     }
 
     func startNextProduct() {
         currentImage = nil
+        pendingSourceMasterImage = nil
         currentUPC = ""
         currentMultiAngleIdentifier = ""
         currentAngleIndex = 0
         clearPendingMultiAngleCaptures()
         selectedAngle = multiAngleEnabled ? currentCaptureAngle : .none
+        clearPendingCaptureQuality()
     }
 
     func clearPendingMultiAngleCaptures() {
@@ -2790,9 +3170,19 @@ final class CaptureSessionStore: ObservableObject {
         let ordinal = currentAngleIndex + 1
         let angle = currentCaptureAngle
         pendingMultiAngleCaptures.append(
-            PendingMultiAngleCapture(angle: angle, ordinal: ordinal, image: image)
+            PendingMultiAngleCapture(
+                angle: angle,
+                ordinal: ordinal,
+                image: image,
+                sourceMasterImage: pendingSourceMasterImage,
+                analysisID: pendingCaptureAnalysisID,
+                captureRevision: pendingCaptureRevision,
+                qualitySnapshot: pendingCaptureQuality
+            )
         )
+        pendingSourceMasterImage = nil
         currentImage = nil
+        clearPendingCaptureQuality()
         if currentAngleIndex < activeAngles.count - 1 {
             currentAngleIndex += 1
             selectedAngle = currentCaptureAngle
@@ -2812,8 +3202,135 @@ final class CaptureSessionStore: ObservableObject {
     func restoreLastMultiAngleShotForRetake() {
         guard multiAngleEnabled, let last = pendingMultiAngleCaptures.popLast() else { return }
         currentImage = last.image
+        pendingSourceMasterImage = last.sourceMasterImage
         currentAngleIndex = max(0, last.ordinal - 1)
         selectedAngle = currentCaptureAngle
+        pendingCaptureAnalysisID = last.analysisID
+        pendingCaptureRevision = last.captureRevision
+        pendingCaptureQuality = last.qualitySnapshot
+    }
+
+    func beginPendingCaptureQualityAnalysis(
+        analysisImage: UIImage,
+        source: CaptureQualitySource
+    ) {
+        pendingCaptureRevision += 1
+        let revision = pendingCaptureRevision
+        let analysisID = UUID()
+        pendingCaptureAnalysisID = analysisID
+        pendingCaptureQuality = nil
+        CaptureQualityAnalyzer.analyze(
+            CaptureQualityAnalyzer.Request(
+                analysisID: analysisID,
+                captureRevision: revision,
+                source: source,
+                analysisImage: analysisImage,
+                productID: nil,
+                enhancementMode: photoEnhancementMode,
+                studioAIStrength: studioAIStrength,
+                allowSubjectCache: false,
+                userChoseUseAnyway: false
+            )
+        ) { [weak self] completedID, completedRevision, snapshot in
+            self?.applyCaptureQualityResult(
+                analysisID: completedID,
+                revision: completedRevision,
+                snapshot: snapshot
+            )
+        }
+    }
+
+    func acknowledgeSoftPhotoWarning() {
+        if var snapshot = pendingCaptureQuality, snapshot.confidenceBand == .clearlySoft {
+            snapshot = snapshot.withUserChoseUseAnyway(true)
+            pendingCaptureQuality = snapshot
+        }
+        if let idx = pendingMultiAngleCaptures.indices.last,
+           var snapshot = pendingMultiAngleCaptures[idx].qualitySnapshot,
+           snapshot.confidenceBand == .clearlySoft {
+            snapshot = snapshot.withUserChoseUseAnyway(true)
+            pendingMultiAngleCaptures[idx].qualitySnapshot = snapshot
+        }
+    }
+
+    private func clearPendingCaptureQuality() {
+        pendingCaptureAnalysisID = nil
+        pendingCaptureQuality = nil
+    }
+
+    private func applyCaptureQualityResult(
+        analysisID: UUID,
+        revision: Int,
+        snapshot: CaptureQualitySnapshot
+    ) {
+        if pendingCaptureAnalysisID == analysisID, pendingCaptureRevision == revision {
+            pendingCaptureQuality = snapshot
+        }
+        if let idx = pendingMultiAngleCaptures.firstIndex(where: { $0.analysisID == analysisID && $0.captureRevision == revision }) {
+            pendingMultiAngleCaptures[idx].qualitySnapshot = snapshot
+        }
+        if let productID = captureAnalysisIDByProductID.first(where: { $0.value == analysisID })?.key {
+            applyCaptureQualitySnapshot(snapshot, to: productID, revision: revision)
+        }
+    }
+
+    private func applyCaptureQualitySnapshot(
+        _ snapshot: CaptureQualitySnapshot,
+        to productID: UUID,
+        revision: Int
+    ) {
+        guard let idx = products.firstIndex(where: { $0.id == productID }) else { return }
+        let current = products[idx]
+        guard current.captureRevision == revision else { return }
+        products[idx] = current.withCaptureQualitySnapshot(snapshot, revision: revision)
+        persistCaptureQualityManifest()
+    }
+
+    private func persistCaptureQualityManifest() {
+        persistSaveGeneration &+= 1
+        let gen = persistSaveGeneration
+        let snapshot = products
+        SessionDiskStore.saveManifestOnly(snapshot, generation: gen, waitUntilDone: false)
+    }
+
+    private func consumeCaptureQualityForInsert(multiAngleOrdinal: Int) -> (revision: Int, snapshot: CaptureQualitySnapshot?, analysisID: UUID?) {
+        if let shot = pendingMultiAngleCaptures.first(where: { $0.ordinal == multiAngleOrdinal }) {
+            return (max(1, shot.captureRevision), shot.qualitySnapshot, shot.analysisID)
+        }
+        return (max(1, pendingCaptureRevision), pendingCaptureQuality, pendingCaptureAnalysisID)
+    }
+
+    private func scheduleQueuedCaptureQualityRefinement(
+        productID: UUID,
+        analysisID: UUID?,
+        revision: Int,
+        analysisImage: UIImage,
+        source: CaptureQualitySource,
+        enhancementMode: PhotoEnhancementMode,
+        studioAIStrength: StudioAIStrength,
+        existingSnapshot: CaptureQualitySnapshot?
+    ) {
+        let resolvedID = analysisID ?? UUID()
+        captureAnalysisIDByProductID[productID] = resolvedID
+        CaptureQualityAnalyzer.analyze(
+            CaptureQualityAnalyzer.Request(
+                analysisID: resolvedID,
+                captureRevision: revision,
+                source: source,
+                analysisImage: analysisImage,
+                productID: productID,
+                enhancementMode: enhancementMode,
+                studioAIStrength: studioAIStrength,
+                allowSubjectCache: true,
+                userChoseUseAnyway: existingSnapshot?.userChoseUseAnyway ?? false
+            )
+        ) { [weak self] completedID, completedRevision, snapshot in
+            self?.applyCaptureQualityResult(
+                analysisID: completedID,
+                revision: completedRevision,
+                snapshot: snapshot
+            )
+        }
     }
 
     var multiAngleStatusLine: String {
@@ -2907,6 +3424,8 @@ final class CaptureSessionStore: ObservableObject {
         }
 
         currentImage = nil
+        let pickerSourceMaster = pendingSourceMasterImage
+        pendingSourceMasterImage = nil
 
         var identifier = currentUPC.trimmingCharacters(in: .whitespacesAndNewlines)
         if imageNamingMode == .scannedUPC || imageNamingMode == .manualInput {
@@ -2979,10 +3498,65 @@ final class CaptureSessionStore: ObservableObject {
             itemAngle: capturedAngle,
             multiAngleIdentifier: capturedMultiID,
             enhancementMode: mode,
-            studioAIStrength: strength
+            studioAIStrength: strength,
+            sourceMasterImage: pickerSourceMaster
         )
         return QueueInsertResult(success: productID != nil, productID: productID)
     }
+
+    private func makeImagePipelineArtifacts(
+        sourceMasterImage: UIImage?,
+        sourceMasterData: Data?,
+        processingOriginal: UIImage,
+        previewRender: UIImage
+    ) -> (profile: ImagePipelineProfile, sourceMasterData: Data?) {
+        let resolved = ImageAssetPipeline.resolvedSourceMasterData(
+            sourceMasterImage: sourceMasterImage,
+            sourceMasterData: sourceMasterData,
+            processingOriginal: processingOriginal
+        )
+        let sourceDims: (width: Int, height: Int)? = {
+            if let image = resolved.profileSource ?? sourceMasterImage {
+                return ImageAssetPipeline.pixelDimensions(of: image)
+            }
+            if let data = resolved.data {
+                return ImageAssetPipeline.pixelDimensions(from: data)
+            }
+            return nil
+        }()
+        let proc = ImageAssetPipeline.pixelDimensions(of: processingOriginal)
+        let preview = ImageAssetPipeline.pixelDimensions(of: previewRender)
+        let profile = ImagePipelineProfile(
+            sourceMasterPixelWidth: sourceDims?.width,
+            sourceMasterPixelHeight: sourceDims?.height,
+            processingOriginalPixelWidth: proc.width,
+            processingOriginalPixelHeight: proc.height,
+            previewRenderPixelWidth: preview.width,
+            previewRenderPixelHeight: preview.height,
+            hasSourceMasterFile: resolved.data != nil
+        )
+        return (profile, resolved.data)
+    }
+
+    #if DEBUG
+    private func recordCaptureSharpnessSubject(
+        captureID: UUID,
+        productID: UUID,
+        pickerOriginal: UIImage,
+        importCapImage: UIImage,
+        enhancementMode: PhotoEnhancementMode,
+        studioAIStrength: StudioAIStrength
+    ) {
+        CaptureSharpnessCalibration.completeSubjectAnalysis(
+            captureID: captureID,
+            productID: productID,
+            pickerOriginal: pickerOriginal,
+            importCapImage: importCapImage,
+            enhancementMode: enhancementMode,
+            studioAIStrength: studioAIStrength
+        )
+    }
+    #endif
 
     @discardableResult
     private func insertQueuedCapture(
@@ -2994,7 +3568,9 @@ final class CaptureSessionStore: ObservableObject {
         multiAngleIdentifier: String? = nil,
         multiAngleOrdinal: Int = 0,
         enhancementMode: PhotoEnhancementMode? = nil,
-        studioAIStrength: StudioAIStrength? = nil
+        studioAIStrength: StudioAIStrength? = nil,
+        sourceMasterImage: UIImage? = nil,
+        sourceMasterData: Data? = nil
     ) -> UUID? {
         sessionPersistenceSuspendDepth += 1
         defer { sessionPersistenceSuspendDepth = max(0, sessionPersistenceSuspendDepth - 1) }
@@ -3017,6 +3593,14 @@ final class CaptureSessionStore: ObservableObject {
             )
         }()
         let fillData = BackgroundFillSpec.fromLegacy(style: backgroundCanvasStyle, hexes: gradientColorHexes).encodedData()
+        let pipelineArtifacts = makeImagePipelineArtifacts(
+            sourceMasterImage: sourceMasterImage,
+            sourceMasterData: sourceMasterData,
+            processingOriginal: sourceImage,
+            previewRender: styledImage
+        )
+        let quality = consumeCaptureQualityForInsert(multiAngleOrdinal: ordinal)
+        let qualitySource: CaptureQualitySource = quality.snapshot?.captureSource ?? .systemCamera
 
         if action == .replaceExisting, let idx = products.firstIndex(where: {
             $0.upc == identifier
@@ -3060,9 +3644,38 @@ final class CaptureSessionStore: ObservableObject {
                 secondaryBackgroundColor: secondaryBackgroundColor,
                 backgroundStyle: backgroundCanvasStyle,
                 gradientColorHexes: gradientColorHexes,
-                backgroundFillData: fillData
+                backgroundFillData: fillData,
+                imagePipelineProfile: pipelineArtifacts.profile,
+                captureRevision: quality.revision,
+                captureQualitySnapshot: quality.snapshot
             )
-            persistQueueItemImmediately(productID: existingID)
+            persistQueueItemImmediately(productID: existingID, sourceMasterData: pipelineArtifacts.sourceMasterData)
+            scheduleQueuedCaptureQualityRefinement(
+                productID: existingID,
+                analysisID: quality.analysisID,
+                revision: quality.revision,
+                analysisImage: sourceImage,
+                source: qualitySource,
+                enhancementMode: mode,
+                studioAIStrength: strength,
+                existingSnapshot: quality.snapshot
+            )
+            #if DEBUG
+            if let captureID = CaptureForensics.bindProduct(existingID, finalImage: styledImage, source: "insertQueuedCapture.replaceExisting") {
+                recordCaptureSharpnessSubject(
+                    captureID: captureID,
+                    productID: existingID,
+                    pickerOriginal: sourceMasterImage ?? sourceImage,
+                    importCapImage: sourceImage,
+                    enhancementMode: mode,
+                    studioAIStrength: strength
+                )
+            }
+            if let product = products.first(where: { $0.id == existingID }) {
+                HighResLineage.log(.captureBound, product: product)
+                HighResLineage.log(.queueInsert, product: product)
+            }
+            #endif
             return existingID
         } else {
             let newID = UUID()
@@ -3100,14 +3713,43 @@ final class CaptureSessionStore: ObservableObject {
                     secondaryBackgroundColor: secondaryBackgroundColor,
                     backgroundStyle: backgroundCanvasStyle,
                     gradientColorHexes: gradientColorHexes,
-                    backgroundFillData: fillData
+                    backgroundFillData: fillData,
+                    imagePipelineProfile: pipelineArtifacts.profile,
+                    captureRevision: quality.revision,
+                    captureQualitySnapshot: quality.snapshot
                 ),
                 at: 0
             )
             if multiAngleEnabled, let mid = multiAngleIdentifier, !mid.isEmpty, currentMultiAngleIdentifier.isEmpty {
                 currentMultiAngleIdentifier = mid
             }
-            persistQueueItemImmediately(productID: newID)
+            persistQueueItemImmediately(productID: newID, sourceMasterData: pipelineArtifacts.sourceMasterData)
+            scheduleQueuedCaptureQualityRefinement(
+                productID: newID,
+                analysisID: quality.analysisID,
+                revision: quality.revision,
+                analysisImage: sourceImage,
+                source: qualitySource,
+                enhancementMode: mode,
+                studioAIStrength: strength,
+                existingSnapshot: quality.snapshot
+            )
+            #if DEBUG
+            if let captureID = CaptureForensics.bindProduct(newID, finalImage: styledImage, source: "insertQueuedCapture.new") {
+                recordCaptureSharpnessSubject(
+                    captureID: captureID,
+                    productID: newID,
+                    pickerOriginal: sourceMasterImage ?? sourceImage,
+                    importCapImage: sourceImage,
+                    enhancementMode: mode,
+                    studioAIStrength: strength
+                )
+            }
+            if let product = products.first(where: { $0.id == newID }) {
+                HighResLineage.log(.captureBound, product: product)
+                HighResLineage.log(.queueInsert, product: product)
+            }
+            #endif
             return newID
         }
     }
@@ -3161,7 +3803,8 @@ final class CaptureSessionStore: ObservableObject {
                 action: perShotAction,
                 itemAngle: shot.angle,
                 multiAngleIdentifier: identifier,
-                multiAngleOrdinal: shot.ordinal
+                multiAngleOrdinal: shot.ordinal,
+                sourceMasterImage: shot.sourceMasterImage
             )
             if firstID == nil { firstID = id }
         }
@@ -3251,6 +3894,22 @@ final class CaptureSessionStore: ObservableObject {
         progressMessage: String,
         loadImageAt: @escaping (Int) async -> UIImage?
     ) async -> Int {
+        await streamImportCatalogImages(
+            total: total,
+            progressMessage: progressMessage,
+            loadPayloadAt: { index in
+                guard let image = await loadImageAt(index) else { return nil }
+                return ImageAssetPipeline.CatalogImportPayload(processingImage: image)
+            }
+        )
+    }
+
+    @discardableResult
+    func streamImportCatalogImages(
+        total: Int,
+        progressMessage: String,
+        loadPayloadAt: @escaping (Int) async -> ImageAssetPipeline.CatalogImportPayload?
+    ) async -> Int {
         let count = max(0, total)
         guard count > 0 else { return 0 }
         refreshMemoryPressure()
@@ -3262,16 +3921,16 @@ final class CaptureSessionStore: ObservableObject {
         var liveCap = max(1, min(CatalogSessionLimits.importConcurrency, MemoryPressureMonitor.shared.recommendedImportConcurrency))
         var stopEnqueue = false
 
-        await withTaskGroup(of: (UIImage, UIImage, Bool, String)?.self) { group in
+        await withTaskGroup(of: (UIImage, UIImage, Bool, String, Data?)?.self) { group in
             while (!stopEnqueue && nextIndex < count) || inFlight > 0 {
                 while !stopEnqueue, inFlight < liveCap, nextIndex < count {
                     let index = nextIndex
                     nextIndex += 1
                     inFlight += 1
                     group.addTask {
-                        guard let image = await loadImageAt(index) else { return nil }
-                        let processed = await self.processImageForNewCatalogItemAsync(image)
-                        return (image, processed.image, processed.didRemoveBackground, processed.identifier)
+                        guard let payload = await loadPayloadAt(index) else { return nil }
+                        let processed = await self.processImageForNewCatalogItemAsync(payload.processingImage)
+                        return (payload.processingImage, processed.image, processed.didRemoveBackground, processed.identifier, payload.sourceMasterData)
                     }
                 }
                 if inFlight == 0 { break }
@@ -3282,7 +3941,8 @@ final class CaptureSessionStore: ObservableObject {
                             originalImage: item.0,
                             processedImage: item.1,
                             didRemoveBackground: item.2,
-                            identifier: item.3
+                            identifier: item.3,
+                            sourceMasterData: item.4
                         )
                         if let newestID = products.first?.id {
                             evictPersistedOriginalFromMemory(productID: newestID)
@@ -3387,16 +4047,12 @@ final class CaptureSessionStore: ObservableObject {
         photoFilterIntensity: Double,
         adjustAutoEnhance: Bool,
         toneAdjustments: ManualToneAdjustments? = nil,
-        cutoutFeather: Double? = nil,
-        cutoutBrushMaskData: Data? = nil,
         studioShadow: SoftSyntheticShadowSettings? = nil,
         suppressBrandMark: Bool? = nil
     ) -> CapturedProduct {
         let copyIndex = nextDuplicateCopyIndex(upc: source.upc, angle: source.angle)
         let suppressMark = suppressBrandMark ?? source.suppressBrandMark
         let tones = toneAdjustments ?? source.toneAdjustments
-        let feather = cutoutFeather ?? source.cutoutFeather
-        let brush = cutoutBrushMaskData ?? source.cutoutBrushMaskData
         let shadow = studioShadow ?? source.studioShadow
         // Caller supplies a fully tuned raster (filters / Brand Mark already applied).
         let tuned = ImageProcessor.applyExportTuning(
@@ -3429,8 +4085,6 @@ final class CaptureSessionStore: ObservableObject {
             photoFilterIntensity: photoFilterIntensity,
             adjustAutoEnhance: adjustAutoEnhance,
             toneAdjustments: tones,
-            cutoutFeather: feather,
-            cutoutBrushMaskData: brush,
             studioShadow: shadow,
             fillRatio: fillRatio,
             backgroundColor: backgroundColor,
@@ -3441,7 +4095,10 @@ final class CaptureSessionStore: ObservableObject {
             upscaled: source.upscaled,
             isCompositeBundle: source.isCompositeBundle,
             compositeLayoutData: source.compositeLayoutData,
-            suppressBrandMark: suppressMark
+            loupeLayoutData: source.loupeLayoutData,
+            suppressBrandMark: suppressMark,
+            captureRevision: source.captureRevision,
+            captureQualitySnapshot: source.captureQualitySnapshot
         )
         products.insert(duplicate, at: 0)
         return duplicate
@@ -3451,7 +4108,8 @@ final class CaptureSessionStore: ObservableObject {
         originalImage: UIImage,
         processedImage: UIImage,
         didRemoveBackground: Bool,
-        identifier: String? = nil
+        identifier: String? = nil,
+        sourceMasterData: Data? = nil
     ) {
         let resolvedIdentifier: String = {
             let trimmed = identifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -3471,6 +4129,12 @@ final class CaptureSessionStore: ObservableObject {
             )
         }()
         let fillData = BackgroundFillSpec.fromLegacy(style: backgroundCanvasStyle, hexes: gradientColorHexes).encodedData()
+        let pipelineArtifacts = makeImagePipelineArtifacts(
+            sourceMasterImage: nil,
+            sourceMasterData: sourceMasterData,
+            processingOriginal: originalImage,
+            previewRender: styledImage
+        )
         let newID = UUID()
         #if DEBUG
         ProcessedWriteForensics.recordFinalRender(
@@ -3506,10 +4170,12 @@ final class CaptureSessionStore: ObservableObject {
                 secondaryBackgroundColor: secondaryBackgroundColor,
                 backgroundStyle: backgroundCanvasStyle,
                 gradientColorHexes: gradientColorHexes,
-                backgroundFillData: fillData
+                backgroundFillData: fillData,
+                imagePipelineProfile: pipelineArtifacts.profile
             ),
             at: 0
         )
+        persistQueueItemImmediately(productID: newID, sourceMasterData: pipelineArtifacts.sourceMasterData)
     }
 
     @discardableResult
@@ -3597,13 +4263,19 @@ final class CaptureSessionStore: ObservableObject {
             backgroundFillData: existing.backgroundFillData,
             upscaled: existing.upscaled,
             isCompositeBundle: true,
-            compositeLayoutData: layout.decodedLayoutData()
+            compositeLayoutData: layout.decodedLayoutData(),
+            captureRevision: existing.captureRevision,
+            captureQualitySnapshot: existing.captureQualitySnapshot
         )
     }
 
-    func remove(_ product: CapturedProduct) { products.removeAll { $0.id == product.id } }
+    func remove(_ product: CapturedProduct) {
+        captureAnalysisIDByProductID.removeValue(forKey: product.id)
+        products.removeAll { $0.id == product.id }
+    }
 
     func removeProducts(ids: Set<UUID>) {
+        ids.forEach { captureAnalysisIDByProductID.removeValue(forKey: $0) }
         products.removeAll { ids.contains($0.id) }
     }
 
@@ -3717,6 +4389,10 @@ final class CaptureSessionStore: ObservableObject {
                     product: p
                 )
                 #endif
+                let lineage = ImageAssetPipeline.LineagePreservation.forReprocess(
+                    of: p,
+                    previewRender: processed.image
+                )
                 products[i] = CapturedProduct(
                     id: p.id,
                     sequence: p.sequence,
@@ -3725,7 +4401,7 @@ final class CaptureSessionStore: ObservableObject {
                     multiAngleOrdinal: p.multiAngleOrdinal,
                     image: processed.image,
                     originalImage: p.originalImage,
-                    uncompressedOriginalImage: p.uncompressedOriginalImage,
+                    uncompressedOriginalImage: lineage.uncompressedOriginalImage,
                     capturedAt: p.capturedAt,
                     backgroundRemoved: processed.didRemoveBackground,
                     duplicateCopyIndex: p.duplicateCopyIndex,
@@ -3753,7 +4429,13 @@ final class CaptureSessionStore: ObservableObject {
                     upscaled: false,
                     isCompositeBundle: p.isCompositeBundle,
                     compositeLayoutData: p.compositeLayoutData,
-                    suppressBrandMark: p.suppressBrandMark
+                    loupeLayoutData: p.loupeLayoutData,
+                    suppressBrandMark: p.suppressBrandMark,
+                    hasCommittedRasterPreview: lineage.hasCommittedRasterPreview,
+                    hasDefringeSharpenApplied: lineage.hasDefringeSharpenApplied,
+                    imagePipelineProfile: lineage.imagePipelineProfile,
+                    captureRevision: p.captureRevision,
+                    captureQualitySnapshot: p.captureQualitySnapshot
                 )
                 if total > 1 { await pauseBetweenBulkExportSteps() }
             }
@@ -3799,15 +4481,41 @@ final class CaptureSessionStore: ObservableObject {
             upscaled: existing.upscaled,
             isCompositeBundle: existing.isCompositeBundle,
             compositeLayoutData: existing.compositeLayoutData,
-            suppressBrandMark: existing.suppressBrandMark
+            loupeLayoutData: existing.loupeLayoutData,
+            suppressBrandMark: existing.suppressBrandMark,
+            captureRevision: existing.captureRevision,
+            captureQualitySnapshot: existing.captureQualitySnapshot
         )
     }
 
-    func clearQueue() { products.removeAll(); startNextProduct() }
+    func clearQueue() { products.removeAll(); captureAnalysisIDByProductID.removeAll(); startNextProduct() }
 
-    func replaceImage(for product: CapturedProduct, with newImage: UIImage) {
+    func replaceImage(for product: CapturedProduct, with newImage: UIImage, qualitySource: CaptureQualitySource = .queueReplace) {
         Task { @MainActor in
-            guard products.contains(where: { $0.id == product.id }) else { return }
+            guard let existingIndex = products.firstIndex(where: { $0.id == product.id }) else { return }
+            let importCap = ImageProcessor.downsampleIfNeededForImportPipeline(
+                newImage,
+                maxLongEdgePixels: ImageProcessingLimits.cameraOriginalMaxLongEdge
+            )
+            let nextRevision = products[existingIndex].captureRevision + 1
+            let analysisID = UUID()
+            products[existingIndex] = products[existingIndex].withCaptureQualitySnapshot(nil, revision: nextRevision)
+            captureAnalysisIDByProductID[product.id] = analysisID
+            #if DEBUG
+            let captureID = CaptureForensics.recordPickerOriginal(newImage, source: "replaceImage")
+            CaptureForensics.recordAfterImportCap(
+                before: newImage,
+                after: importCap,
+                maxLongEdge: ImageProcessingLimits.cameraOriginalMaxLongEdge,
+                source: "replaceImage"
+            )
+            CaptureSharpnessCalibration.recordCapture(
+                captureID: captureID,
+                pickerOriginal: newImage,
+                importCapImage: importCap,
+                source: qualitySource == .previewReplace ? "PreviewReplace" : "QueueReplace"
+            )
+            #endif
             pushBlockingOperation("Updating photo…")
             let rm = autoBackgroundRemoval
             let cw = outputCanvasWidth
@@ -3887,8 +4595,38 @@ final class CaptureSessionStore: ObservableObject {
                         upscaled: false,
                         isCompositeBundle: cur.isCompositeBundle,
                         compositeLayoutData: cur.compositeLayoutData,
-                        suppressBrandMark: cur.suppressBrandMark
+                        loupeLayoutData: cur.loupeLayoutData,
+                        suppressBrandMark: cur.suppressBrandMark,
+                        captureRevision: nextRevision,
+                        captureQualitySnapshot: nil
                     )
+                    self.scheduleQueuedCaptureQualityRefinement(
+                        productID: productId,
+                        analysisID: analysisID,
+                        revision: nextRevision,
+                        analysisImage: importCap,
+                        source: qualitySource,
+                        enhancementMode: mode,
+                        studioAIStrength: strength,
+                        existingSnapshot: nil
+                    )
+                    #if DEBUG
+                    CaptureForensics.ensureImportCapStage(from: newImage, source: "replaceImage")
+                    if let captureID = CaptureForensics.bindProduct(productId, finalImage: processed.image, source: "replaceImage") {
+                        let importCap = ImageProcessor.downsampleIfNeededForImportPipeline(
+                            newImage,
+                            maxLongEdgePixels: ImageProcessingLimits.cameraOriginalMaxLongEdge
+                        )
+                        recordCaptureSharpnessSubject(
+                            captureID: captureID,
+                            productID: productId,
+                            pickerOriginal: newImage,
+                            importCapImage: importCap,
+                            enhancementMode: mode,
+                            studioAIStrength: strength
+                        )
+                    }
+                    #endif
                 }
             }
         }
@@ -3920,8 +4658,6 @@ final class CaptureSessionStore: ObservableObject {
         photoFilterIntensity: Double,
         adjustAutoEnhance: Bool,
         toneAdjustments: ManualToneAdjustments = .neutral,
-        cutoutFeather: Double? = nil,
-        cutoutBrushMaskData: Data? = nil,
         studioShadow: SoftSyntheticShadowSettings? = nil,
         suppressBrandMark: Bool? = nil,
         completion: (() -> Void)? = nil
@@ -3970,8 +4706,6 @@ final class CaptureSessionStore: ObservableObject {
             photoFilterIntensity: photoFilterIntensity,
             adjustAutoEnhance: adjustAutoEnhance,
             toneAdjustments: toneAdjustments,
-            cutoutFeather: cutoutFeather ?? p.cutoutFeather,
-            cutoutBrushMaskData: cutoutBrushMaskData ?? p.cutoutBrushMaskData,
             studioShadow: studioShadow ?? p.studioShadow,
             preUpscaleCanvasWidth: p.preUpscaleCanvasWidth,
             preUpscaleCanvasHeight: p.preUpscaleCanvasHeight,
@@ -3986,7 +4720,12 @@ final class CaptureSessionStore: ObservableObject {
             upscaled: p.upscaled,
             isCompositeBundle: p.isCompositeBundle,
             compositeLayoutData: p.compositeLayoutData,
-            suppressBrandMark: suppressMark
+            loupeLayoutData: p.loupeLayoutData,
+            suppressBrandMark: suppressMark,
+            hasCommittedRasterPreview: true,
+            imagePipelineProfile: p.imagePipelineProfile,
+            captureRevision: p.captureRevision,
+            captureQualitySnapshot: p.captureQualitySnapshot
         )
         completion?()
     }
@@ -4012,8 +4751,6 @@ final class CaptureSessionStore: ObservableObject {
         photoFilterIntensity: Double? = nil,
         adjustAutoEnhance: Bool? = nil,
         toneAdjustments: ManualToneAdjustments? = nil,
-        cutoutFeather: Double? = nil,
-        cutoutBrushMaskData: Data?? = nil,
         studioShadow: SoftSyntheticShadowSettings? = nil,
         suppressBrandMark: Bool? = nil,
         completion: (() -> Void)? = nil
@@ -4034,11 +4771,6 @@ final class CaptureSessionStore: ObservableObject {
             let pIntensity = photoFilterIntensity ?? snap.photoFilterIntensity
             let pAdjust = adjustAutoEnhance ?? snap.adjustAutoEnhance
             let pTones = toneAdjustments ?? snap.toneAdjustments
-            let pFeather = cutoutFeather ?? snap.cutoutFeather
-            let pBrush: Data? = {
-                if let cutoutBrushMaskData { return cutoutBrushMaskData }
-                return snap.cutoutBrushMaskData
-            }()
             let pShadow = polishEnabled ? SoftSyntheticShadowSettings.off : (studioShadow ?? snap.studioShadow)
             let suppressMark = suppressBrandMark ?? snap.suppressBrandMark
             let smartColor = smartColorAccuracyEnabled
@@ -4046,6 +4778,9 @@ final class CaptureSessionStore: ObservableObject {
             let productId = products[idx].id
             let imageNameText = brandKitImageNameText(for: snap)
             let sourceCap = MemoryPressureMonitor.shared.recommendedProcessingLongEdge
+            #if DEBUG
+            HighResLineage.log(.reprocessBegin, product: snap)
+            #endif
             pushBlockingOperation("Applying…")
             Task.detached(priority: .userInitiated) {
                 let original = autoreleasepool {
@@ -4082,8 +4817,6 @@ final class CaptureSessionStore: ObservableObject {
                         photoFilterIntensity: pIntensity,
                         adjustAutoEnhance: pAdjust,
                         toneAdjustments: pTones,
-                        cutoutFeather: pFeather,
-                        cutoutBrushMaskData: pBrush,
                         studioShadow: pShadow,
                         applyBrandMark: !suppressMark,
                         imageNameText: imageNameText,
@@ -4113,6 +4846,10 @@ final class CaptureSessionStore: ObservableObject {
                         product: p
                     )
                     #endif
+                    let lineage = ImageAssetPipeline.LineagePreservation.forReprocess(
+                        of: p,
+                        previewRender: processed.image
+                    )
                     self.products[i] = CapturedProduct(
                         id: p.id,
                         sequence: p.sequence,
@@ -4121,6 +4858,7 @@ final class CaptureSessionStore: ObservableObject {
                         multiAngleOrdinal: p.multiAngleOrdinal,
                         image: processed.image,
                         originalImage: p.originalImage,
+                        uncompressedOriginalImage: lineage.uncompressedOriginalImage,
                         capturedAt: p.capturedAt,
                         backgroundRemoved: processed.didRemoveBackground,
                         duplicateCopyIndex: p.duplicateCopyIndex,
@@ -4136,8 +4874,6 @@ final class CaptureSessionStore: ObservableObject {
                         photoFilterIntensity: pIntensity,
                         adjustAutoEnhance: pAdjust,
                         toneAdjustments: pTones,
-                        cutoutFeather: pFeather,
-                        cutoutBrushMaskData: pBrush,
                         studioShadow: pShadow,
                         preUpscaleCanvasWidth: nil,
                         preUpscaleCanvasHeight: nil,
@@ -4152,8 +4888,17 @@ final class CaptureSessionStore: ObservableObject {
                         upscaled: false,
                         isCompositeBundle: p.isCompositeBundle,
                         compositeLayoutData: p.compositeLayoutData,
-                        suppressBrandMark: suppressMark
+                        loupeLayoutData: p.loupeLayoutData,
+                        suppressBrandMark: suppressMark,
+                        hasCommittedRasterPreview: lineage.hasCommittedRasterPreview,
+                        hasDefringeSharpenApplied: lineage.hasDefringeSharpenApplied,
+                        imagePipelineProfile: lineage.imagePipelineProfile,
+                        captureRevision: p.captureRevision,
+                        captureQualitySnapshot: p.captureQualitySnapshot
                     )
+                    #if DEBUG
+                    HighResLineage.log(.reprocessEnd, product: self.products[i])
+                    #endif
                 }
             }
         }
@@ -4291,6 +5036,10 @@ final class CaptureSessionStore: ObservableObject {
                     product: p
                 )
                 #endif
+                let lineage = ImageAssetPipeline.LineagePreservation.forReprocess(
+                    of: p,
+                    previewRender: processed.image
+                )
                 products[i] = CapturedProduct(
                     id: p.id,
                     sequence: p.sequence,
@@ -4299,7 +5048,7 @@ final class CaptureSessionStore: ObservableObject {
                     multiAngleOrdinal: p.multiAngleOrdinal,
                     image: processed.image,
                     originalImage: p.originalImage,
-                    uncompressedOriginalImage: p.uncompressedOriginalImage,
+                    uncompressedOriginalImage: lineage.uncompressedOriginalImage,
                     capturedAt: p.capturedAt,
                     backgroundRemoved: processed.didRemoveBackground,
                     duplicateCopyIndex: p.duplicateCopyIndex,
@@ -4327,7 +5076,13 @@ final class CaptureSessionStore: ObservableObject {
                     upscaled: p.upscaled,
                     isCompositeBundle: p.isCompositeBundle,
                     compositeLayoutData: p.compositeLayoutData,
-                    suppressBrandMark: suppress
+                    loupeLayoutData: p.loupeLayoutData,
+                    suppressBrandMark: suppress,
+                    hasCommittedRasterPreview: lineage.hasCommittedRasterPreview,
+                    hasDefringeSharpenApplied: lineage.hasDefringeSharpenApplied,
+                    imagePipelineProfile: lineage.imagePipelineProfile,
+                    captureRevision: p.captureRevision,
+                    captureQualitySnapshot: p.captureQualitySnapshot
                 )
                 if total > 1 { await pauseBetweenBulkExportSteps() }
             }
@@ -4362,6 +5117,14 @@ final class CaptureSessionStore: ObservableObject {
     }
 
     func resetProductToOriginal(_ product: CapturedProduct, completion: (() -> Void)? = nil) {
+        // Clear loupe overlays with Reset so they cannot orphan after reprocess.
+        if let idx = products.firstIndex(where: { $0.id == product.id }),
+           products[idx].hasLoupes {
+            sessionPersistenceSuspendDepth += 1
+            products[idx] = products[idx].withLoupeLayoutData(nil)
+            sessionPersistenceSuspendDepth = max(0, sessionPersistenceSuspendDepth - 1)
+            LoupeCompositeCache.invalidate(productID: product.id)
+        }
         reprocessProduct(
             product,
             removeBackground: autoBackgroundRemoval,
@@ -4385,6 +5148,18 @@ final class CaptureSessionStore: ObservableObject {
         )
     }
 
+    /// Commits editable loupe overlays for a queue item (non-destructive until export bake).
+    func setLoupeLayout(_ layout: ProductLoupeLayout, for productID: UUID) {
+        guard let idx = products.firstIndex(where: { $0.id == productID }) else { return }
+        let capped = ProductLoupeLayout(loupes: Array(layout.loupes.prefix(ProductLoupe.maxCountPerImage)))
+        let data = capped.isEmpty ? nil : capped.encoded()
+        products[idx] = products[idx].withLoupeLayoutData(data)
+        LoupeCompositeCache.invalidate(productID: productID)
+        StylePreviewCacheRevisionStore.shared.invalidate(productID: productID, reason: "loupe layout")
+        QueueRowThumbnailCache.removeAll()
+        flushPersistenceToDisk()
+    }
+
     func resetProductsToOriginal(ids: Set<UUID>) {
         let targetIDs = products
             .filter { ids.contains($0.id) && !$0.isCompositeBundle }
@@ -4394,6 +5169,7 @@ final class CaptureSessionStore: ObservableObject {
         pushBlockingOperation("Resetting photos…")
         StylePreviewThumbnailCache.shared.removeAll()
         QueueRowThumbnailCache.removeAll()
+        LoupeCompositeCache.removeAll()
         beginSessionPersistenceBatch(processedImagesOnly: true)
 
         let removeBackground = autoBackgroundRemoval
@@ -4471,6 +5247,10 @@ final class CaptureSessionStore: ObservableObject {
                     product: p
                 )
                 #endif
+                let lineage = ImageAssetPipeline.LineagePreservation.forReprocess(
+                    of: p,
+                    previewRender: processed.image
+                )
                 products[i] = CapturedProduct(
                     id: p.id,
                     sequence: p.sequence,
@@ -4479,7 +5259,7 @@ final class CaptureSessionStore: ObservableObject {
                     multiAngleOrdinal: p.multiAngleOrdinal,
                     image: processed.image,
                     originalImage: p.originalImage,
-                    uncompressedOriginalImage: p.uncompressedOriginalImage,
+                    uncompressedOriginalImage: lineage.uncompressedOriginalImage,
                     capturedAt: p.capturedAt,
                     backgroundRemoved: processed.didRemoveBackground,
                     duplicateCopyIndex: p.duplicateCopyIndex,
@@ -4507,7 +5287,13 @@ final class CaptureSessionStore: ObservableObject {
                     upscaled: false,
                     isCompositeBundle: p.isCompositeBundle,
                     compositeLayoutData: p.compositeLayoutData,
-                    suppressBrandMark: p.suppressBrandMark
+                    loupeLayoutData: nil,
+                    suppressBrandMark: p.suppressBrandMark,
+                    hasCommittedRasterPreview: lineage.hasCommittedRasterPreview,
+                    hasDefringeSharpenApplied: lineage.hasDefringeSharpenApplied,
+                    imagePipelineProfile: lineage.imagePipelineProfile,
+                    captureRevision: p.captureRevision,
+                    captureQualitySnapshot: p.captureQualitySnapshot
                 )
                 if total > 1 { await pauseBetweenBulkExportSteps() }
             }
@@ -4793,6 +5579,130 @@ enum ExportManager {
         }
     }
 
+    struct ExportRenderOptions: Sendable {
+        let smartColorAccuracyEnabled: Bool
+        let imageNameStampEnabled: Bool
+        let namingMode: ImageNamingMode
+    }
+
+    @MainActor
+    static func exportRenderOptions(from session: CaptureSessionStore) -> ExportRenderOptions {
+        ExportRenderOptions(
+            smartColorAccuracyEnabled: session.smartColorAccuracyEnabled,
+            imageNameStampEnabled: session.imageNameStampEnabled,
+            namingMode: session.imageNamingMode
+        )
+    }
+
+    static func exportSessionContext(from options: ExportRenderOptions, product: CapturedProduct) -> ExportRenderEngine.SessionContext {
+        let name: String? = {
+            guard options.imageNameStampEnabled else { return nil }
+            return FileNameRules.baseName(for: product, namingMode: options.namingMode)
+        }()
+        return ExportRenderEngine.SessionContext(
+            smartColorAccuracyEnabled: options.smartColorAccuracyEnabled,
+            imageNameText: name
+        )
+    }
+
+    /// Renders export bitmap via `ExportRenderEngine` when eligible, otherwise legacy proc/original path.
+    static func renderedExportImage(
+        for product: CapturedProduct,
+        options: ExportRenderOptions,
+        format: ExportImageFormat,
+        targetCanvasWidth: Int? = nil,
+        targetCanvasHeight: Int? = nil
+    ) async -> UIImage? {
+        let width = targetCanvasWidth ?? product.canvasWidth
+        let height = targetCanvasHeight ?? product.canvasHeight
+        let transparentPNG = format == .png && product.backgroundRemoved
+        let result = await ExportRenderEngine.render(
+            product: product,
+            session: exportSessionContext(from: options, product: product),
+            targetCanvasWidth: width,
+            targetCanvasHeight: height,
+            transparentPNG: transparentPNG
+        )
+        return result?.image
+    }
+
+    @MainActor
+    static func exportSessionContext(from session: CaptureSessionStore, product: CapturedProduct) -> ExportRenderEngine.SessionContext {
+        exportSessionContext(from: exportRenderOptions(from: session), product: product)
+    }
+
+    private static func imageDataAsync(
+        for product: CapturedProduct,
+        options: ExportRenderOptions,
+        format: ExportImageFormat,
+        quality: Double,
+        targetCanvasWidth: Int? = nil,
+        targetCanvasHeight: Int? = nil
+    ) async -> Data? {
+        #if DEBUG
+        let width = targetCanvasWidth ?? product.canvasWidth
+        let height = targetCanvasHeight ?? product.canvasHeight
+        _ = ExportPerf.begin(productID: product.id, requestWidth: width, requestHeight: height)
+        #endif
+
+        let data: Data?
+        if let rendered = await renderedExportImage(
+            for: product,
+            options: options,
+            format: format,
+            targetCanvasWidth: targetCanvasWidth,
+            targetCanvasHeight: targetCanvasHeight
+        ) {
+            #if DEBUG
+            let encodeStart = CFAbsoluteTimeGetCurrent()
+            #endif
+            data = imageData(for: rendered, format: format, quality: quality)
+            #if DEBUG
+            let encodeMs = Int(((CFAbsoluteTimeGetCurrent() - encodeStart) * 1000).rounded())
+            ExportPerf.markActive("JPEG_ENCODE", extra: "bytes=\(data?.count ?? 0) ms=\(encodeMs)")
+            #endif
+        } else {
+            data = imageData(for: product, format: format, quality: quality)
+        }
+        return data
+    }
+
+    static func exportTargetCanvasSize(
+        for product: CapturedProduct,
+        configuration: ExportConfiguration
+    ) -> (width: Int, height: Int) {
+        ProductionExportResolution.targetCanvasSize(for: product, configuration: configuration)
+    }
+
+    struct ExportBatchResult: Sendable {
+        let urls: [URL]
+        let totalEncodedBytes: Int
+        let imageCount: Int
+        let wasCancelled: Bool
+
+        init(
+            urls: [URL],
+            totalEncodedBytes: Int,
+            imageCount: Int,
+            wasCancelled: Bool = false
+        ) {
+            self.urls = urls
+            self.totalEncodedBytes = totalEncodedBytes
+            self.imageCount = imageCount
+            self.wasCancelled = wasCancelled
+        }
+    }
+
+    static func cleanupExportFolder() {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(exportFolderName, isDirectory: true)
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    /// Legacy synchronous bytes helper — prefer `exportURLs(for:session:...)`.
+    private static func legacyImageData(for product: CapturedProduct, format: ExportImageFormat, quality: Double) -> Data? {
+        imageData(for: product, format: format, quality: quality)
+    }
+
     static func imageURL(for product: CapturedProduct, namingMode: ImageNamingMode, quality: Double, cleanFolder: Bool = false, format: ExportImageFormat = .jpg) -> URL? {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(exportFolderName, isDirectory: true)
         if cleanFolder { try? FileManager.default.removeItem(at: folder) }
@@ -4803,6 +5713,116 @@ enum ExportManager {
         return url
     }
 
+    static func exportURLs(
+        for products: [CapturedProduct],
+        renderOptions: ExportRenderOptions,
+        namingMode: ImageNamingMode,
+        includeCSV: Bool,
+        configuration: ExportConfiguration,
+        format: ExportImageFormat = .jpg,
+        brandName: String = "",
+        metadataSnapshot: MetadataExportSnapshot? = nil,
+        progress: ExportBatchProgressBridge? = nil,
+        cancellation: ExportCancellationSource? = nil
+    ) async -> ExportBatchResult {
+        #if DEBUG
+        BatchExportTelemetry.begin(count: products.count, configuration: configuration, format: format)
+        #endif
+
+        let folder = prepareExportFolder()
+        let quality = configuration.jpegQuality
+        var urls: [URL] = []
+        var totalBytes = 0
+        var imageCount = 0
+        var wasCancelled = false
+
+        for (index, product) in products.enumerated() {
+            if cancellation?.isCancelled == true {
+                wasCancelled = true
+                break
+            }
+
+            await progress?.itemStarted(index: index)
+            let itemStart = CFAbsoluteTimeGetCurrent()
+            let target = exportTargetCanvasSize(for: product, configuration: configuration)
+            let url = folder.appendingPathComponent(product.filename(for: namingMode, format: format))
+
+            guard let data = await imageDataAsync(
+                for: product,
+                options: renderOptions,
+                format: format,
+                quality: quality,
+                targetCanvasWidth: target.width,
+                targetCanvasHeight: target.height
+            ) else {
+                continue
+            }
+
+            let wrote: Bool = autoreleasepool {
+                #if DEBUG
+                let writeStart = CFAbsoluteTimeGetCurrent()
+                #endif
+                let ok = (try? data.write(to: url, options: .atomic)) != nil
+                #if DEBUG
+                let writeMs = Int(((CFAbsoluteTimeGetCurrent() - writeStart) * 1000).rounded())
+                ExportPerf.markActive("FILE_WRITE", extra: "ms=\(writeMs)")
+                ExportPerf.finishActive()
+                #endif
+                return ok
+            }
+
+            guard wrote else { continue }
+
+            totalBytes += data.count
+            imageCount += 1
+            urls.append(url)
+
+            let renderPath = HighResExportEligibility.canUseHighResolutionSourceRender(for: product)
+                ? "HIGH_RES_SOURCE"
+                : "LEGACY_PROCESSED_FALLBACK"
+            let duration = CFAbsoluteTimeGetCurrent() - itemStart
+            await progress?.itemFinished(
+                index: index,
+                bytes: data.count,
+                duration: duration,
+                path: renderPath
+            )
+
+            if cancellation?.isCancelled == true {
+                wasCancelled = true
+                break
+            }
+        }
+
+        if wasCancelled {
+            cleanupExportFolder()
+            return ExportBatchResult(urls: [], totalEncodedBytes: 0, imageCount: 0, wasCancelled: true)
+        }
+
+        if includeCSV {
+            await progress?.beginPackaging("Adding CSV…")
+            if let csv = csvURL(
+                for: products,
+                namingMode: namingMode,
+                folder: folder,
+                formats: [format],
+                configuration: configuration,
+                brandName: brandName,
+                metadataSnapshot: metadataSnapshot
+            ) {
+                urls.append(csv)
+            }
+        }
+
+        return ExportBatchResult(
+            urls: urls,
+            totalEncodedBytes: totalBytes,
+            imageCount: imageCount,
+            wasCancelled: false
+        )
+    }
+
+    /// Backward-compatible sync wrapper — uses legacy proc path only.
     static func exportURLs(
         for products: [CapturedProduct],
         namingMode: ImageNamingMode,
@@ -4817,7 +5837,7 @@ enum ExportManager {
         var urls: [URL] = []
         for p in products {
             let url = folder.appendingPathComponent(p.filename(for: namingMode, format: format))
-            if let data = imageData(for: p, format: format, quality: quality) {
+            if let data = legacyImageData(for: p, format: format, quality: quality) {
                 try? data.write(to: url, options: .atomic)
                 urls.append(url)
             }
@@ -4827,7 +5847,7 @@ enum ExportManager {
             namingMode: namingMode,
             folder: folder,
             formats: [format],
-            marketplaceProfile: marketplaceProfile,
+            configuration: .productionDefault,
             brandName: brandName,
             metadataSnapshot: metadataSnapshot
         ) {
@@ -4839,19 +5859,28 @@ enum ExportManager {
     /// Exports each product as JPG and PNG, with an optional CSV listing both formats.
     static func exportAllFormatsURLs(
         for products: [CapturedProduct],
+        renderOptions: ExportRenderOptions,
         namingMode: ImageNamingMode,
         includeCSV: Bool,
-        quality: Double,
-        marketplaceProfile: MarketplaceExportProfileID = .custom,
+        configuration: ExportConfiguration = .productionDefault,
         brandName: String = "",
         metadataSnapshot: MetadataExportSnapshot? = nil
-    ) -> [URL] {
+    ) async -> [URL] {
         let folder = prepareExportFolder()
+        let quality = configuration.jpegQuality
         var urls: [URL] = []
         for p in products {
+            let target = exportTargetCanvasSize(for: p, configuration: configuration)
             for format in ExportImageFormat.allCases {
                 let url = folder.appendingPathComponent(p.filename(for: namingMode, format: format))
-                if let data = imageData(for: p, format: format, quality: quality) {
+                if let data = await imageDataAsync(
+                    for: p,
+                    options: renderOptions,
+                    format: format,
+                    quality: quality,
+                    targetCanvasWidth: target.width,
+                    targetCanvasHeight: target.height
+                ) {
                     try? data.write(to: url, options: .atomic)
                     urls.append(url)
                 }
@@ -4862,7 +5891,7 @@ enum ExportManager {
             namingMode: namingMode,
             folder: folder,
             formats: ExportImageFormat.allCases,
-            marketplaceProfile: marketplaceProfile,
+            configuration: configuration,
             brandName: brandName,
             metadataSnapshot: metadataSnapshot
         ) {
@@ -4883,7 +5912,7 @@ enum ExportManager {
         namingMode: ImageNamingMode,
         folder: URL? = nil,
         formats: [ExportImageFormat] = [.jpg],
-        marketplaceProfile: MarketplaceExportProfileID = .custom,
+        configuration: ExportConfiguration = .productionDefault,
         brandName: String = "",
         columns: [CSVExportColumn] = CSVExportColumn.packageDefault,
         metadataSnapshot: MetadataExportSnapshot? = nil
@@ -4897,17 +5926,17 @@ enum ExportManager {
                 let filename = product.filename(for: namingMode, format: format)
                 let imageURL = folder.appendingPathComponent(filename)
                 let byteCount = (try? Data(contentsOf: imageURL).count) ?? 0
-                let width = format == .png ? product.canvasWidth : product.canvasWidth
-                let height = product.canvasHeight
+                let meta = configuration.effectiveMetadata(for: product)
                 let base = CSVExportRowContext(
                     product: product,
                     namingMode: namingMode,
                     format: format,
                     archivePath: filename,
                     byteCount: byteCount,
-                    exportWidth: width,
-                    exportHeight: height,
-                    marketplaceProfile: marketplaceProfile,
+                    exportWidth: meta.width,
+                    exportHeight: meta.height,
+                    marketplaceProfile: .custom,
+                    exportPresetName: configuration.resolutionPreset.displayName,
                     brandName: brandName,
                     exportDate: exportDate
                 )
@@ -4923,7 +5952,135 @@ enum ExportManager {
         )
     }
 
-    /// Professional seller ZIP: `Images/`, `products.csv`, and `manifest.json`.
+    /// Professional seller ZIP: sequential render → encode → package (memory-safe for large batches).
+    static func zipExportURL(
+        for products: [CapturedProduct],
+        context: ExportPackageContext,
+        renderOptions: ExportRenderOptions,
+        progress: ExportBatchProgressBridge? = nil,
+        cancellation: ExportCancellationSource? = nil
+    ) async -> ExportBatchResult {
+        #if DEBUG
+        BatchExportTelemetry.begin(count: products.count, configuration: context.exportConfiguration, format: .jpg)
+        #endif
+
+        guard !products.isEmpty else {
+            return ExportBatchResult(urls: [], totalEncodedBytes: 0, imageCount: 0)
+        }
+
+        let exportDate = Date()
+        let quality = context.jpegQuality
+        let folder = prepareExportFolder()
+        let imagesFolder = folder.appendingPathComponent(ZipExporter.imagesFolderName, isDirectory: true)
+        try? FileManager.default.createDirectory(at: imagesFolder, withIntermediateDirectories: true)
+
+        var csvRows: [CSVExportRowContext] = []
+        var writtenFiles: [(archivePath: String, fileURL: URL)] = []
+        var imageCount = 0
+        var imageBytes = 0
+        var wasCancelled = false
+
+        for (index, product) in products.enumerated() {
+            if cancellation?.isCancelled == true {
+                wasCancelled = true
+                break
+            }
+
+            await progress?.itemStarted(index: index)
+            let itemStart = CFAbsoluteTimeGetCurrent()
+            let target = exportTargetCanvasSize(for: product, configuration: context.exportConfiguration)
+
+            let packaged: ExportPackageImageResult? = await {
+                guard let image = await renderedExportImage(
+                    for: product,
+                    options: renderOptions,
+                    format: .jpg,
+                    targetCanvasWidth: target.width,
+                    targetCanvasHeight: target.height
+                ) else {
+                    return nil
+                }
+                return autoreleasepool {
+                    ExportPackageEngine.packageRenderedImage(
+                        product: product,
+                        image: image,
+                        context: context,
+                        quality: quality,
+                        exportDate: exportDate
+                    )
+                }
+            }()
+
+            guard let packaged else { continue }
+
+            let fileURL = imagesFolder.appendingPathComponent(
+                product.filename(for: context.namingMode, format: .jpg)
+            )
+            let wrote = autoreleasepool {
+                (try? packaged.data.write(to: fileURL, options: .atomic)) != nil
+            }
+            guard wrote else { continue }
+
+            writtenFiles.append((archivePath: packaged.archivePath, fileURL: fileURL))
+            csvRows.append(packaged.rowContext)
+            imageCount += 1
+            imageBytes += packaged.data.count
+
+            let renderPath = HighResExportEligibility.canUseHighResolutionSourceRender(for: product)
+                ? "HIGH_RES_SOURCE"
+                : "LEGACY_PROCESSED_FALLBACK"
+            await progress?.itemFinished(
+                index: index,
+                bytes: packaged.data.count,
+                duration: CFAbsoluteTimeGetCurrent() - itemStart,
+                path: renderPath
+            )
+
+            if cancellation?.isCancelled == true {
+                wasCancelled = true
+                break
+            }
+        }
+
+        if wasCancelled || imageCount == 0 {
+            cleanupExportFolder()
+            return ExportBatchResult(urls: [], totalEncodedBytes: 0, imageCount: 0, wasCancelled: wasCancelled)
+        }
+
+        await progress?.beginPackaging("Creating ZIP…")
+        var zipEntries: [ZipExporter.Entry] = []
+        zipEntries.reserveCapacity(writtenFiles.count + 2)
+        for item in writtenFiles {
+            autoreleasepool {
+                if let data = try? Data(contentsOf: item.fileURL) {
+                    zipEntries.append(.init(archivePath: item.archivePath, data: data))
+                }
+            }
+        }
+
+        guard let zipURL = ExportPackageEngine.finalizePackage(
+            products: products,
+            zipEntries: zipEntries,
+            csvRows: csvRows,
+            context: context,
+            exportDate: exportDate
+        ) else {
+            cleanupExportFolder()
+            return ExportBatchResult(urls: [], totalEncodedBytes: 0, imageCount: 0)
+        }
+
+        cleanupExportFolder()
+        let zipBytes = (try? Data(contentsOf: zipURL).count) ?? imageBytes
+        await progress?.addPackagedBytes(zipBytes)
+
+        return ExportBatchResult(
+            urls: [zipURL],
+            totalEncodedBytes: zipBytes,
+            imageCount: imageCount,
+            wasCancelled: false
+        )
+    }
+
     static func zipExportURL(
         for products: [CapturedProduct],
         context: ExportPackageContext
@@ -4936,22 +6093,26 @@ enum ExportManager {
         for products: [CapturedProduct],
         namingMode: ImageNamingMode,
         includeCSV: Bool,
-        quality: Double,
-        projectName: String = "ProductStudioExport",
-        marketplaceProfile: MarketplaceExportProfileID = .custom,
-        brandName: String = ""
-    ) -> URL? {
-        var context = ExportPackageContext(
-            projectName: projectName,
-            marketplaceProfile: marketplaceProfile,
+        configuration: ExportConfiguration,
+        brandName: String = "",
+        metadataSnapshot: MetadataExportSnapshot? = nil
+    ) async -> URL? {
+        let context = ExportPackageContext(
+            projectName: "ProductStudioExport",
+            exportConfiguration: configuration,
             brandName: brandName,
             namingMode: namingMode,
-            jpegQuality: quality
+            metadataSnapshot: metadataSnapshot
         )
-        if !includeCSV {
-            context.csvColumns = []
-        }
-        return zipExportURL(for: products, context: context)
+        return await zipExportURL(
+            for: products,
+            context: context,
+            renderOptions: ExportRenderOptions(
+                smartColorAccuracyEnabled: false,
+                imageNameStampEnabled: false,
+                namingMode: namingMode
+            )
+        ).urls.first
     }
 
     private static func randomExportZipSuffix(length: Int = 5) -> String {

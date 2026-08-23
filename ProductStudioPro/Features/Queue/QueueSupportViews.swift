@@ -271,7 +271,7 @@ enum QueueDashboardFilter: String, CaseIterable, Identifiable {
     }
 }
 
-/// Queue quality attention issues — detection not implemented yet.
+/// Queue quality attention issues. Blur is driven by a persisted clearly-soft snapshot only.
 enum QueueQualityIssue: String, CaseIterable, Identifiable {
     case incompleteBackgroundRemoval
     case additionalSubjectRemaining
@@ -301,7 +301,10 @@ enum QueueQualityIssue: String, CaseIterable, Identifiable {
 extension CapturedProduct {
     /// Reserved for queue quality attention — returns empty until detection ships.
     var queueQualityIssues: [QueueQualityIssue] {
-        []
+        if captureQualitySnapshot?.shouldReportQueueBlur == true {
+            return [.blur]
+        }
+        return []
     }
 
     var needsQueueAttention: Bool {
@@ -315,8 +318,6 @@ extension CapturedProduct {
         if photoFilter != .none && photoFilter != .standard { return true }
         if adjustAutoEnhance { return true }
         if toneAdjustments != .neutral { return true }
-        if cutoutBrushMaskData != nil { return true }
-        if abs(cutoutFeather - 0.35) > 0.001 { return true }
         if studioShadow != .studioDefault { return true }
         return false
     }

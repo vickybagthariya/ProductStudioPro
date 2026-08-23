@@ -102,7 +102,7 @@ private enum MarkupColorPickTarget {
     case boxSecondary
 }
 
-private enum MarkupTextColorPresets {
+enum MarkupTextColorPresets {
     static let textGradients: [(String, UIColor, UIColor)] = [
         ("Sunset", UIColor(hexString: "#FF6B6B") ?? .orange, UIColor(hexString: "#FFE66D") ?? .yellow),
         ("Ocean", UIColor(hexString: "#2193B0") ?? .cyan, UIColor(hexString: "#6DD5ED") ?? .systemTeal),
@@ -164,7 +164,64 @@ private func markupGradientPatternColor(size: CGSize, start: UIColor, end: UICol
 
 // MARK: - Canva-style text toolbar UI
 
-private final class CanvaToolbarButton: UIButton {
+/// Friendly system font faces — never expose raw `.AppleSystemUIFont` to users.
+enum MarkupFontPreset: String, CaseIterable {
+    case system = "System"
+    case rounded = "Rounded"
+    case serif = "Serif"
+    case monospaced = "Monospaced"
+
+    var descriptor: UIFontDescriptor {
+        let base: UIFont
+        switch self {
+        case .system:
+            base = .systemFont(ofSize: 17, weight: .semibold)
+        case .rounded:
+            if let d = UIFontDescriptor.preferredFontDescriptor(withTextStyle: .body)
+                .withDesign(.rounded) {
+                return d
+            }
+            base = .systemFont(ofSize: 17, weight: .semibold)
+        case .serif:
+            if let d = UIFontDescriptor.preferredFontDescriptor(withTextStyle: .body)
+                .withDesign(.serif) {
+                return d
+            }
+            base = .systemFont(ofSize: 17, weight: .semibold)
+        case .monospaced:
+            base = .monospacedSystemFont(ofSize: 17, weight: .semibold)
+        }
+        return base.fontDescriptor
+    }
+
+    static func displayName(for descriptor: UIFontDescriptor) -> String {
+        let font = UIFont(descriptor: descriptor, size: 17)
+        let family = font.familyName
+        let lower = family.lowercased()
+        if let design = descriptor.object(forKey: UIFontDescriptor.AttributeName(rawValue: "NSCTFontUIUsageAttribute")) as? String {
+            let d = design.lowercased()
+            if d.contains("rounded") { return "Rounded" }
+            if d.contains("serif") { return "Serif" }
+            if d.contains("mono") { return "Monospaced" }
+        }
+        // Compare against known preset descriptors.
+        for preset in allCases {
+            let presetFont = UIFont(descriptor: preset.descriptor, size: 17)
+            if font.fontName == presetFont.fontName || family == presetFont.familyName {
+                return preset.rawValue
+            }
+        }
+        if lower.contains("rounded") { return "Rounded" }
+        if lower.contains("serif") || lower.contains("new york") || lower.contains("times") { return "Serif" }
+        if lower.contains("mono") || lower.contains("menlo") || lower.contains("courier") { return "Monospaced" }
+        if family.hasPrefix(".") || lower.contains("system") || lower.contains("sf pro") || lower.contains("helvetica neue") {
+            return "System"
+        }
+        return family.hasPrefix(".") ? "System" : family
+    }
+}
+
+final class CanvaToolbarButton: UIButton {
     var isCanvaSelected = false {
         didSet { refreshChrome() }
     }
@@ -173,14 +230,14 @@ private final class CanvaToolbarButton: UIButton {
 
     init(symbol: String, accessibility: String) {
         super.init(frame: .zero)
-        let img = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold))
+        let img = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold))
         setImage(img, for: .normal)
         layer.cornerRadius = DS.Radius.chip
         layer.cornerCurve = .continuous
         translatesAutoresizingMaskIntoConstraints = false
         accessibilityLabel = accessibility
-        heightAnchor.constraint(equalToConstant: 36).isActive = true
-        widthAnchor.constraint(equalToConstant: 36).isActive = true
+        heightAnchor.constraint(equalToConstant: 34).isActive = true
+        widthAnchor.constraint(equalToConstant: 34).isActive = true
         refreshChrome()
         DSUIKit.installPressFeedback(on: self, scale: DS.Motion.pressScaleIcon)
     }
@@ -194,12 +251,14 @@ private final class CanvaToolbarButton: UIButton {
     }
 
     private func refreshChrome() {
-        tintColor = MarkupEditorChromeUIKit.primaryText(traits)
+        tintColor = isCanvaSelected
+            ? MarkupEditorChromeUIKit.accent(traits)
+            : MarkupEditorChromeUIKit.primaryText(traits)
         backgroundColor = isCanvaSelected
             ? MarkupEditorChromeUIKit.chipSelected(traits)
-            : MarkupEditorChromeUIKit.chipBackground(traits)
-        layer.borderWidth = isCanvaSelected ? 1.5 : 0
-        layer.borderColor = MarkupEditorChromeUIKit.accent(traits).cgColor
+            : .clear
+        layer.borderWidth = 0
+        accessibilityTraits = isCanvaSelected ? [.button, .selected] : .button
     }
 }
 
@@ -210,18 +269,18 @@ private final class CanvaColorSwatchButton: UIControl {
         super.init(frame: frame)
         translatesAutoresizingMaskIntoConstraints = false
         swatch.isUserInteractionEnabled = false
-        swatch.layer.cornerRadius = DS.Radius.control
-        swatch.layer.borderWidth = 2
+        swatch.layer.cornerRadius = 8
+        swatch.layer.borderWidth = 1.5
         swatch.layer.borderColor = MarkupEditorChromeUIKit.divider(traitCollection).cgColor
         swatch.translatesAutoresizingMaskIntoConstraints = false
         addSubview(swatch)
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: 44),
-            widthAnchor.constraint(equalToConstant: 44),
+            heightAnchor.constraint(equalToConstant: 34),
+            widthAnchor.constraint(equalToConstant: 34),
             swatch.centerXAnchor.constraint(equalTo: centerXAnchor),
             swatch.centerYAnchor.constraint(equalTo: centerYAnchor),
-            swatch.widthAnchor.constraint(equalToConstant: 28),
-            swatch.heightAnchor.constraint(equalToConstant: 28),
+            swatch.widthAnchor.constraint(equalToConstant: 22),
+            swatch.heightAnchor.constraint(equalToConstant: 22),
         ])
         DSUIKit.installPressFeedback(on: self, scale: DS.Motion.pressScaleCompact)
     }
@@ -238,140 +297,7 @@ private final class CanvaColorSwatchButton: UIControl {
     }
 }
 
-/// Compact Canva-style toolbar — each chip opens a sub-sheet on the host.
-final class MarkupCanvaTextToolbar: UIView {
-    weak var host: MarkupViewController?
-
-    private let fontChip = UIButton(type: .system)
-    private let sizeChip = UIButton(type: .system)
-    private let colorsChip = UIButton(type: .system)
-    private let alignChip = UIButton(type: .system)
-    private let spacingChip = UIButton(type: .system)
-    private let boldBtn = CanvaToolbarButton(symbol: "bold", accessibility: "Bold")
-    private let italicBtn = CanvaToolbarButton(symbol: "italic", accessibility: "Italic")
-    private let underlineBtn = CanvaToolbarButton(symbol: "underline", accessibility: "Underline")
-    private let editBtn = CanvaToolbarButton(symbol: "keyboard", accessibility: "Edit text")
-    private let duplicateBtn = CanvaToolbarButton(symbol: "plus.square.on.square", accessibility: "Duplicate")
-    private let deleteBtn = CanvaToolbarButton(symbol: "trash", accessibility: "Delete")
-    private var isBuilt = false
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        backgroundColor = .clear
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { nil }
-
-    func configure(host: MarkupViewController) {
-        self.host = host
-        guard !isBuilt else { return }
-        isBuilt = true
-        buildUI(host: host)
-    }
-
-    func updateAppearance(for traits: UITraitCollection) {
-        let ink = MarkupEditorChromeUIKit.primaryText(traits)
-        [fontChip, sizeChip, colorsChip, alignChip, spacingChip].forEach {
-            var c = $0.configuration ?? .plain()
-            c.baseForegroundColor = ink
-            c.background.backgroundColor = MarkupEditorChromeUIKit.chipBackground(traits)
-            $0.configuration = c
-        }
-        [boldBtn, italicBtn, underlineBtn, editBtn, duplicateBtn, deleteBtn].forEach { $0.applyTraits(traits) }
-    }
-
-    func refreshFor(_ box: MarkupTextBoxView?) {
-        guard let box else {
-            isUserInteractionEnabled = false
-            alpha = 0.45
-            return
-        }
-        isUserInteractionEnabled = true
-        alpha = 1
-
-        let font = UIFont(descriptor: box.elementStyle.fontDescriptor, size: 14)
-        var fontConfig = fontChip.configuration ?? .plain()
-        fontConfig.title = font.familyName
-        fontChip.configuration = fontConfig
-
-        var sizeConfig = sizeChip.configuration ?? .plain()
-        sizeConfig.title = "\(Int(box.elementStyle.fontSize.rounded())) pt"
-        sizeChip.configuration = sizeConfig
-
-        boldBtn.isCanvaSelected = box.elementStyle.isBold
-        italicBtn.isCanvaSelected = box.elementStyle.isItalic
-        underlineBtn.isCanvaSelected = box.elementStyle.isUnderline
-    }
-
-    private func buildUI(host: MarkupViewController) {
-        let traits = traitCollection
-
-        func chip(_ button: UIButton, title: String, action: Selector) {
-            var config = UIButton.Configuration.plain()
-            config.title = title
-            config.baseForegroundColor = MarkupEditorChromeUIKit.primaryText(traits)
-            config.background.backgroundColor = MarkupEditorChromeUIKit.chipBackground(traits)
-            config.background.cornerRadius = DS.Radius.chip
-            config.background.strokeWidth = 1
-            config.background.strokeColor = MarkupEditorChromeUIKit.divider(traits)
-            config.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 10)
-            config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-                var out = incoming
-                out.font = DSUIKit.dockSectionFont
-                return out
-            }
-            button.configuration = config
-            button.addTarget(host, action: action, for: .touchUpInside)
-            DSUIKit.installPressFeedback(on: button, scale: DS.Motion.pressScaleCompact)
-        }
-
-        chip(fontChip, title: "Font", action: #selector(MarkupViewController.pickCaptionFontFace))
-        chip(sizeChip, title: "24 pt", action: #selector(MarkupViewController.openTextSizeSubsheet))
-        chip(colorsChip, title: "Colors", action: #selector(MarkupViewController.openColorsSubsheet))
-        chip(alignChip, title: "Align", action: #selector(MarkupViewController.openAlignmentSubsheet))
-        chip(spacingChip, title: "Spacing", action: #selector(MarkupViewController.openSpacingSubsheet))
-
-        boldBtn.addTarget(host, action: #selector(MarkupViewController.toggleBold), for: .touchUpInside)
-        italicBtn.addTarget(host, action: #selector(MarkupViewController.toggleItalic), for: .touchUpInside)
-        underlineBtn.addTarget(host, action: #selector(MarkupViewController.toggleMarkupUnderline), for: .touchUpInside)
-        editBtn.addTarget(host, action: #selector(MarkupViewController.focusSelectedTextBox), for: .touchUpInside)
-        duplicateBtn.addTarget(host, action: #selector(MarkupViewController.duplicateSelectedTextBox), for: .touchUpInside)
-        deleteBtn.addTarget(host, action: #selector(MarkupViewController.deleteSelectedTextBox), for: .touchUpInside)
-        [boldBtn, italicBtn, underlineBtn, editBtn, duplicateBtn, deleteBtn].forEach {
-            $0.applyTraits(traits)
-            DSUIKit.installPressFeedback(on: $0, scale: DS.Motion.pressScaleIcon)
-        }
-
-        let row = UIStackView(arrangedSubviews: [
-            fontChip, sizeChip, colorsChip, alignChip, spacingChip,
-            boldBtn, italicBtn, underlineBtn, editBtn, duplicateBtn, deleteBtn,
-        ])
-        row.axis = .horizontal
-        row.spacing = 8
-        row.alignment = .center
-        row.translatesAutoresizingMaskIntoConstraints = false
-
-        let scroll = UIScrollView()
-        scroll.showsHorizontalScrollIndicator = false
-        scroll.translatesAutoresizingMaskIntoConstraints = false
-        scroll.addSubview(row)
-        addSubview(scroll)
-
-        NSLayoutConstraint.activate([
-            row.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
-            row.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
-            row.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
-            row.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
-            row.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor),
-            scroll.topAnchor.constraint(equalTo: topAnchor),
-            scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
-            scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
-            scroll.heightAnchor.constraint(equalToConstant: 52),
-        ])
-    }
-}
+// Text inspector + group sheets live in MarkupTextChrome.swift
 
 // MARK: - Canva-style text element (style model + display/edit split)
 
@@ -460,7 +386,11 @@ final class MarkupTextBoxView: UIView, UITextViewDelegate {
     }
 
     static let minWidth: CGFloat = 80
-    private static let handleSize: CGFloat = 22
+    /// Visual handle diameter — keep small so selection chrome doesn't dominate the photo.
+    private static let handleVisualSize: CGFloat = 11
+    /// Invisible hit target around each handle for comfortable touch.
+    private static let handleHitSize: CGFloat = 44
+    private static let handleSize: CGFloat = handleHitSize
     /// iOS points (pt) — same unit as font size; ~12–16 pt is typical for caption labels.
     static let defaultContentPadding = UIEdgeInsets(top: 10, left: 16, bottom: 10, right: 16)
     static let defaultMarginHorizontal: CGFloat = 8
@@ -502,11 +432,11 @@ final class MarkupTextBoxView: UIView, UITextViewDelegate {
         set { elementStyle.fontSize = newValue }
     }
 
-    var backgroundStyle: MarkupTextBackgroundStyle = .solid {
+    var backgroundStyle: MarkupTextBackgroundStyle = .transparent {
         didSet { applyBackgroundStyle() }
     }
     /// Box fill — never synced with `elementStyle.textColor`.
-    var fillColor: UIColor = UIColor(white: 0.05, alpha: 0.88)
+    var fillColor: UIColor = UIColor(white: 0.08, alpha: 0.72)
     var fillSecondaryColor: UIColor = UIColor(white: 0.22, alpha: 0.88)
     var fillOpacity: CGFloat = 1.0
 
@@ -542,10 +472,10 @@ final class MarkupTextBoxView: UIView, UITextViewDelegate {
         addSubview(textView)
 
         selectionRing.translatesAutoresizingMaskIntoConstraints = false
-        selectionRing.layer.cornerRadius = 14
+        selectionRing.layer.cornerRadius = 8
         selectionRing.layer.cornerCurve = .continuous
-        selectionRing.layer.borderWidth = 2
-        selectionRing.layer.borderColor = AppTheme.accentUIColor.cgColor
+        selectionRing.layer.borderWidth = 1.25
+        selectionRing.layer.borderColor = AppTheme.accentUIColor.withAlphaComponent(0.95).cgColor
         selectionRing.isUserInteractionEnabled = false
         selectionRing.isHidden = true
         addSubview(selectionRing)
@@ -568,10 +498,10 @@ final class MarkupTextBoxView: UIView, UITextViewDelegate {
             plateView.bottomAnchor.constraint(equalTo: bottomAnchor),
             labelTop, labelLeading, labelTrailing, labelBottom,
             textViewTop, textViewLeading, textViewTrailing, textViewBottom,
-            selectionRing.topAnchor.constraint(equalTo: topAnchor, constant: -3),
-            selectionRing.leadingAnchor.constraint(equalTo: leadingAnchor, constant: -3),
-            selectionRing.trailingAnchor.constraint(equalTo: trailingAnchor, constant: 3),
-            selectionRing.bottomAnchor.constraint(equalTo: bottomAnchor, constant: 3),
+            selectionRing.topAnchor.constraint(equalTo: topAnchor, constant: -1),
+            selectionRing.leadingAnchor.constraint(equalTo: leadingAnchor, constant: -1),
+            selectionRing.trailingAnchor.constraint(equalTo: trailingAnchor, constant: 1),
+            selectionRing.bottomAnchor.constraint(equalTo: bottomAnchor, constant: 1),
         ])
         applyContentInsetsToViews()
 
@@ -603,14 +533,29 @@ final class MarkupTextBoxView: UIView, UITextViewDelegate {
 
     private func installResizeHandles() {
         for corner in [ResizeCorner.topLeft, .topRight, .bottomLeft, .bottomRight] {
-            let handle = UIView(frame: CGRect(x: 0, y: 0, width: Self.handleSize, height: Self.handleSize))
-            handle.backgroundColor = AppTheme.accentUIColor
-            handle.layer.cornerRadius = Self.handleSize / 2
-            handle.layer.borderWidth = 2
-            handle.layer.borderColor = UIColor.white.cgColor
+            let handle = UIView(frame: CGRect(x: 0, y: 0, width: Self.handleHitSize, height: Self.handleHitSize))
+            handle.backgroundColor = .clear
             handle.isHidden = true
             handle.tag = corner.rawValue
             handle.isUserInteractionEnabled = true
+            handle.accessibilityLabel = "Resize"
+            handle.isAccessibilityElement = true
+
+            let knob = UIView()
+            knob.isUserInteractionEnabled = false
+            knob.backgroundColor = AppTheme.accentUIColor
+            knob.layer.cornerRadius = Self.handleVisualSize / 2
+            knob.layer.borderWidth = 1.5
+            knob.layer.borderColor = UIColor.white.cgColor
+            knob.translatesAutoresizingMaskIntoConstraints = false
+            handle.addSubview(knob)
+            NSLayoutConstraint.activate([
+                knob.centerXAnchor.constraint(equalTo: handle.centerXAnchor),
+                knob.centerYAnchor.constraint(equalTo: handle.centerYAnchor),
+                knob.widthAnchor.constraint(equalToConstant: Self.handleVisualSize),
+                knob.heightAnchor.constraint(equalToConstant: Self.handleVisualSize),
+            ])
+
             let pan = UIPanGestureRecognizer(target: self, action: #selector(handleResizePan(_:)))
             pan.delegate = self
             handle.addGestureRecognizer(pan)
@@ -620,7 +565,7 @@ final class MarkupTextBoxView: UIView, UITextViewDelegate {
     }
 
     private func layoutResizeHandles() {
-        let s = Self.handleSize
+        let s = Self.handleHitSize
         let w = bounds.width
         let h = bounds.height
         resizeHandles[.topLeft]?.center = CGPoint(x: 0, y: 0)
@@ -693,7 +638,10 @@ final class MarkupTextBoxView: UIView, UITextViewDelegate {
     }
 
     func beginEditing() {
-        guard !isEditingText else { return }
+        guard !isEditingText else {
+            textView.becomeFirstResponder()
+            return
+        }
         isEditingText = true
         textView.isHidden = false
         textView.isUserInteractionEnabled = true
@@ -701,8 +649,15 @@ final class MarkupTextBoxView: UIView, UITextViewDelegate {
         displayLabel.isHidden = true
         markupHost?.installTypingAccessory(on: textView)
         applyStyleToEditorPreservingSelection()
-        textView.becomeFirstResponder()
+        applyBackgroundStyle()
         setSelected(true)
+        // Defer first-responder so panel layout / selection chrome cannot steal focus.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isEditingText else { return }
+            self.textView.becomeFirstResponder()
+            let length = (self.textView.text as NSString).length
+            self.textView.selectedRange = NSRange(location: length, length: 0)
+        }
     }
 
     func endEditingText() {
@@ -714,6 +669,7 @@ final class MarkupTextBoxView: UIView, UITextViewDelegate {
         textView.isUserInteractionEnabled = false
         displayLabel.isHidden = false
         refreshFromStyle()
+        applyBackgroundStyle()
     }
 
     func setSelected(_ selected: Bool) {
@@ -743,12 +699,12 @@ final class MarkupTextBoxView: UIView, UITextViewDelegate {
         switch backgroundStyle {
         case .transparent:
             plateView.backgroundColor = .clear
-            plateView.layer.borderWidth = 1
-            plateView.layer.borderColor = UIColor.white.withAlphaComponent(0.35).cgColor
+            plateView.layer.borderWidth = isEditingText ? 0 : 1
+            plateView.layer.borderColor = UIColor.label.withAlphaComponent(0.18).cgColor
         case .solid:
             plateView.backgroundColor = fillColor.withAlphaComponent(fillOpacity)
-            plateView.layer.borderWidth = 1
-            plateView.layer.borderColor = UIColor.white.withAlphaComponent(0.42).cgColor
+            plateView.layer.borderWidth = 0
+            plateView.layer.borderColor = nil
         case .gradient:
             plateView.layer.borderWidth = 1
             plateView.layer.borderColor = UIColor.white.withAlphaComponent(0.35).cgColor
@@ -825,6 +781,7 @@ final class MarkupTextBoxView: UIView, UITextViewDelegate {
     }
 
     @objc private func handleDoubleTap() {
+        // Ensure selection + keyboard even if the box was already selected.
         markupHost?.selectTextBox(self, beginEditing: true)
     }
 
@@ -946,10 +903,12 @@ final class MarkupViewController: UIViewController, UIColorPickerViewControllerD
     }
 
     private var interactionMode: MarkupInteractionMode = .idle
-    private weak var textModeButton: UIButton?
-    private weak var drawModeButton: UIButton?
+    private let textModeButton = UIButton(type: .system)
+    private let drawModeButton = UIButton(type: .system)
+    private let modeSelector = UIStackView()
     private weak var panelTitleLabel: UILabel?
     private weak var panelDoneButton: UIButton?
+    private weak var moreMenuButton: UIBarButtonItem?
     private var colorPickTarget: MarkupColorPickTarget = .text
     private let bottomDock = UIView()
     private let bottomToolBar = UIStackView()
@@ -959,7 +918,7 @@ final class MarkupViewController: UIViewController, UIColorPickerViewControllerD
     private let textCustomizeScroll = UIScrollView()
     private let subsheetHost = UIView()
     private var isTextSubsheetOpen = false
-    private lazy var canvaTextToolbar = MarkupCanvaTextToolbar()
+    lazy var canvaTextToolbar = MarkupCanvaTextToolbar()
     private var imageBottomToToolbar: NSLayoutConstraint!
     private var imageBottomToCustomize: NSLayoutConstraint!
     private var customizePanelHeight: NSLayoutConstraint!
@@ -970,14 +929,17 @@ final class MarkupViewController: UIViewController, UIColorPickerViewControllerD
     var currentMaxTextWidth: CGFloat { imageRectInOverlay().width - 16 }
     var currentMaxTextHeight: CGFloat { imageRectInOverlay().height * 0.88 }
 
-    private let bottomToolbarHeight: CGFloat = 52
-    private let textCustomizeCompactHeight: CGFloat = 108
-    private let textCustomizeSubsheetHeight: CGFloat = 316
+    private let bottomToolbarHeight: CGFloat = 48
+    /// Main Text inspector — tall enough for header + rows + actions without clipping.
+    private let textCustomizeCompactHeight: CGFloat = 352
+    private let textCustomizeExpandedHeight: CGFloat = 352
+    private let textCustomizeSubsheetHeight: CGFloat = 352
     /// Lifts the Text / Draw dock above the floating PencilKit tool palette.
-    private let pencilToolbarClearance: CGFloat = 88
+    private let pencilToolbarClearance: CGFloat = 84
     private var dockSheetSurface: DSOperationalSheetSurfaceView?
     private var textPanelSheetSurface: DSOperationalSheetSurfaceView?
     private weak var panelHeaderDivider: UIView?
+    private weak var panelGrabber: UIView?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -998,19 +960,47 @@ final class MarkupViewController: UIViewController, UIColorPickerViewControllerD
         overlayHost.backgroundColor = .clear
 
         navigationItem.title = "Markup"
-        navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .cancel, target: self, action: #selector(cancelTapped))
+        navigationItem.leftBarButtonItem = UIBarButtonItem(
+            title: "Cancel",
+            style: .plain,
+            target: self,
+            action: #selector(cancelTapped)
+        )
+        navigationItem.leftBarButtonItem?.accessibilityLabel = "Cancel"
 
-        let flipBtn = UIBarButtonItem(image: UIImage(systemName: "arrow.left.and.right"), style: .plain, target: self, action: #selector(flipImageTapped))
-        let more = UIMenu(title: "", children: [
-            UIAction(title: "Undo", image: UIImage(systemName: "arrow.uturn.backward")) { [weak self] _ in self?.canvas.undoManager?.undo() },
-            UIAction(title: "Redo", image: UIImage(systemName: "arrow.uturn.forward")) { [weak self] _ in self?.canvas.undoManager?.redo() },
-            UIAction(title: "Clear drawing", image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in self?.canvas.drawing = PKDrawing() },
-            UIAction(title: "Delete selected text", image: UIImage(systemName: "text.badge.minus"), attributes: .destructive) { [weak self] _ in self?.deleteSelectedTextBox() },
-        ])
-        let moreBtn = UIBarButtonItem(image: UIImage(systemName: "ellipsis.circle"), menu: more)
-        let textBtn = UIBarButtonItem(title: "Text", style: .plain, target: self, action: #selector(addTextBoxTapped))
-        let doneBtn = UIBarButtonItem(image: UIImage(systemName: "checkmark.circle.fill"), style: .done, target: self, action: #selector(saveTapped))
-        navigationItem.rightBarButtonItems = [doneBtn, textBtn, moreBtn, flipBtn]
+        let undoBtn = UIBarButtonItem(
+            image: UIImage(systemName: "arrow.uturn.backward"),
+            style: .plain,
+            target: self,
+            action: #selector(undoDrawingTapped)
+        )
+        undoBtn.accessibilityLabel = "Undo"
+        let redoBtn = UIBarButtonItem(
+            image: UIImage(systemName: "arrow.uturn.forward"),
+            style: .plain,
+            target: self,
+            action: #selector(redoDrawingTapped)
+        )
+        redoBtn.accessibilityLabel = "Redo"
+
+        let moreBtn = UIBarButtonItem(image: UIImage(systemName: "ellipsis.circle"), menu: makeMoreMenu())
+        moreBtn.accessibilityLabel = "More"
+        moreMenuButton = moreBtn
+        let doneBtn = UIBarButtonItem(
+            image: UIImage(systemName: "checkmark"),
+            style: .done,
+            target: self,
+            action: #selector(saveTapped)
+        )
+        doneBtn.accessibilityLabel = "Done"
+
+        navigationItem.rightBarButtonItems = [doneBtn, moreBtn]
+        // Place Undo/Redo beside the title area on the leading side of the trailing group via left items stack.
+        navigationItem.leftBarButtonItems = [
+            navigationItem.leftBarButtonItem!,
+            undoBtn,
+            redoBtn,
+        ]
 
         setupBottomChrome()
         canvaTextToolbar.configure(host: self)
@@ -1020,6 +1010,121 @@ final class MarkupViewController: UIViewController, UIColorPickerViewControllerD
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: MarkupViewController, _) in
             self.applyMarkupChrome()
         }
+    }
+
+    @objc private func undoDrawingTapped() {
+        canvas.undoManager?.undo()
+        refreshMoreMenu()
+    }
+
+    @objc private func redoDrawingTapped() {
+        canvas.undoManager?.redo()
+        refreshMoreMenu()
+    }
+
+    private func makeMoreMenu() -> UIMenu {
+        var children: [UIMenuElement] = [
+            UIAction(title: "Flip image", image: UIImage(systemName: "arrow.left.and.right")) { [weak self] _ in
+                self?.flipImageTapped()
+            },
+        ]
+        if !canvas.drawing.strokes.isEmpty {
+            children.append(
+                UIAction(title: "Clear drawing", image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in
+                    self?.canvas.drawing = PKDrawing()
+                    self?.refreshMoreMenu()
+                }
+            )
+        }
+        if selectedTextBox != nil {
+            children.append(
+                UIAction(title: "Delete selected text", image: UIImage(systemName: "text.badge.minus"), attributes: .destructive) { [weak self] _ in
+                    self?.deleteSelectedTextBox()
+                    self?.refreshMoreMenu()
+                }
+            )
+        }
+        return UIMenu(children: children)
+    }
+
+    private func refreshMoreMenu() {
+        moreMenuButton?.menu = makeMoreMenu()
+    }
+
+    /// Stable panel height for the calm group inspector.
+    private var textInspectorPanelHeight: CGFloat { textCustomizeCompactHeight }
+
+    func textInspectorDisclosureChanged(expanded: Bool) {
+        // Kept for compatibility — grouped sheets no longer expand the dock tray.
+        _ = expanded
+    }
+
+    func textGroupSheetDidDismiss() {
+        canvaTextToolbar.refreshFor(activeBox())
+        refreshMoreMenu()
+    }
+
+    func presentTextGroupSheet(_ group: MarkupTextGroup) {
+        guard activeBox() != nil else { return }
+        commitActiveTextEditing()
+        let sheet = MarkupTextGroupSheetController(group: group)
+        sheet.host = self
+        let nav = UINavigationController(rootViewController: sheet)
+        nav.modalPresentationStyle = .pageSheet
+        MarkupSheetChrome.applySheetPresentation(nav, detent: group.detent)
+        let presenter = navigationController ?? self
+        let presentBlock = {
+            presenter.present(nav, animated: true)
+        }
+        if presenter.presentedViewController != nil {
+            presenter.dismiss(animated: true, completion: presentBlock)
+        } else {
+            presentBlock()
+        }
+    }
+
+    func activeBoxForInspector() -> MarkupTextBoxView? { activeBox() }
+
+    func markupStyleDidChangeFromInspector() {
+        markupStyleDidChange()
+        canvaTextToolbar.refreshFor(activeBox())
+        refreshMoreMenu()
+    }
+
+    func applyFontPreset(_ preset: MarkupFontPreset) {
+        guard let box = activeBox() else { return }
+        box.elementStyle.fontDescriptor = preset.descriptor
+        markupStyleDidChange()
+    }
+
+    func applyTextGradientPresetIndex(_ index: Int) {
+        let presets = MarkupTextColorPresets.textGradients
+        guard index >= 0, index < presets.count, let box = activeBox() else { return }
+        let p = presets[index]
+        box.elementStyle.textColor = p.1
+        box.elementStyle.textGradientEndColor = p.2
+        box.elementStyle.usesTextGradient = true
+        markupStyleDidChange()
+    }
+
+    func applyBoxGradientPresetIndex(_ index: Int) {
+        let presets = MarkupTextColorPresets.boxGradients
+        guard index >= 0, index < presets.count, let box = activeBox() else { return }
+        let p = presets[index]
+        box.fillColor = p.1
+        box.fillSecondaryColor = p.2
+        box.backgroundStyle = .gradient
+        markupStyleDidChange()
+    }
+
+    func nudgeInspectorPadding(_ delta: CGFloat) {
+        adjustPadding(horizontal: delta, vertical: delta)
+        canvaTextToolbar.refreshFor(activeBox())
+    }
+
+    func nudgeInspectorMargin(_ delta: CGFloat) {
+        adjustMargin(delta)
+        canvaTextToolbar.refreshFor(activeBox())
     }
 
     private func applyMarkupChrome() {
@@ -1035,20 +1140,21 @@ final class MarkupViewController: UIViewController, UIColorPickerViewControllerD
 
     private func updateModeButtonChrome() {
         let traits = traitCollection
-        let ink = MarkupEditorChromeUIKit.primaryText(traits)
-        let chip = MarkupEditorChromeUIKit.chipBackground(traits)
-        let selected = MarkupEditorChromeUIKit.chipSelected(traits)
-        let border = MarkupEditorChromeUIKit.divider(traits)
-        let accentBorder = MarkupEditorChromeUIKit.accent(traits)
-        for (btn, active) in [(textModeButton, interactionMode == .text), (drawModeButton, interactionMode == .draw)] {
-            guard var config = btn?.configuration else { continue }
-            config.baseForegroundColor = ink
-            config.background.backgroundColor = active ? selected : chip
-            config.background.cornerRadius = DS.Radius.chip
-            config.background.strokeWidth = active ? 1.5 : 1
-            config.background.strokeColor = active ? accentBorder : border
-            btn?.configuration = config
-        }
+        let accent = MarkupEditorChromeUIKit.accent(traits)
+        let idle = MarkupEditorChromeUIKit.secondaryText(traits)
+        let textSelected = interactionMode == .text
+        let drawSelected = interactionMode == .draw
+        styleModeButton(textModeButton, selected: textSelected, accent: accent, idle: idle)
+        styleModeButton(drawModeButton, selected: drawSelected, accent: accent, idle: idle)
+        textModeButton.accessibilityValue = textSelected ? "Selected" : "Not selected"
+        drawModeButton.accessibilityValue = drawSelected ? "Selected" : "Not selected"
+    }
+
+    private func styleModeButton(_ button: UIButton, selected: Bool, accent: UIColor, idle: UIColor) {
+        var config = button.configuration ?? .plain()
+        config.baseForegroundColor = selected ? accent : idle
+        config.background.backgroundColor = selected ? accent.withAlphaComponent(0.14) : .clear
+        button.configuration = config
     }
 
     private func syncDrawingToolsVisibility() {
@@ -1095,11 +1201,19 @@ final class MarkupViewController: UIViewController, UIColorPickerViewControllerD
     }
 
     @objc func panelHeaderTapped() {
+        // Main Text inspector Done: finish keyboard editing, keep selection, close inspector.
         if isTextSubsheetOpen {
             closeTextSubsheet()
-            return
         }
         commitActiveTextEditing()
+        if let box = selectedTextBox {
+            box.setSelected(true)
+        }
+        setTextCustomizePanelVisible(false)
+        interactionMode = .text
+        updateModeButtonChrome()
+        syncDrawingToolsVisibility()
+        refreshMoreMenu()
     }
 
     private func commitActiveTextEditing() {
@@ -1124,9 +1238,22 @@ final class MarkupViewController: UIViewController, UIColorPickerViewControllerD
     }
 
     @objc func enterTextMode() {
+        let alreadyInText = interactionMode == .text
         interactionMode = .text
         updateModeButtonChrome()
         syncDrawingToolsVisibility()
+
+        if alreadyInText, selectedTextBox == nil {
+            // Reselecting Text must never be a dead tap.
+            if textBoxes.isEmpty {
+                addTextBox(focus: true)
+            } else {
+                setTextCustomizePanelVisible(true)
+                canvaTextToolbar.refreshFor(nil)
+            }
+            return
+        }
+
         if textBoxes.isEmpty {
             addTextBox(focus: true)
         } else if let box = selectedTextBox ?? textBoxes.last {
@@ -1139,7 +1266,8 @@ final class MarkupViewController: UIViewController, UIColorPickerViewControllerD
     private func setupBottomChrome() {
         bottomToolBar.axis = .horizontal
         bottomToolBar.spacing = DS.Space.stack
-        bottomToolBar.distribution = .fillEqually
+        bottomToolBar.distribution = .fill
+        bottomToolBar.alignment = .center
         bottomToolBar.translatesAutoresizingMaskIntoConstraints = false
         bottomDock.translatesAutoresizingMaskIntoConstraints = false
         bottomDock.backgroundColor = .clear
@@ -1158,44 +1286,31 @@ final class MarkupViewController: UIViewController, UIColorPickerViewControllerD
         bottomToolBar.backgroundColor = .clear
         bottomToolBar.isLayoutMarginsRelativeArrangement = true
         bottomToolBar.layoutMargins = UIEdgeInsets(
-            top: DS.Space.stack,
+            top: 6,
             left: DSUIKit.contentHorizontalPadding,
-            bottom: DS.Space.stack,
+            bottom: 6,
             right: DSUIKit.contentHorizontalPadding
         )
 
-        func modeButton(title: String, symbol: String, action: Selector) -> UIButton {
-            var config = UIButton.Configuration.plain()
-            config.title = title
-            config.image = UIImage(systemName: symbol)
-            config.imagePadding = 6
-            config.baseForegroundColor = MarkupEditorChromeUIKit.primaryText(traitCollection)
-            config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-                var out = incoming
-                out.font = DSUIKit.dockSectionFont
-                return out
-            }
-            config.background.cornerRadius = DS.Radius.chip
-            config.background.strokeWidth = 1
-            config.background.strokeColor = MarkupEditorChromeUIKit.divider(traitCollection)
-            config.background.backgroundColor = MarkupEditorChromeUIKit.chipBackground(traitCollection)
-            config.contentInsets = NSDirectionalEdgeInsets(top: 9, leading: 10, bottom: 9, trailing: 10)
-            let b = UIButton(configuration: config)
-            b.addTarget(self, action: action, for: .touchUpInside)
-            DSUIKit.installPressFeedback(on: b, scale: DS.Motion.pressScaleCompact)
-            return b
-        }
-
-        let textModeBtn = modeButton(title: "Text", symbol: "textformat", action: #selector(enterTextMode))
-        let drawModeBtn = modeButton(title: "Draw", symbol: "pencil.tip", action: #selector(enterDrawMode))
-        textModeButton = textModeBtn
-        drawModeButton = drawModeBtn
-        bottomToolBar.addArrangedSubview(textModeBtn)
-        bottomToolBar.addArrangedSubview(drawModeBtn)
+        modeSelector.axis = .horizontal
+        modeSelector.spacing = 6
+        modeSelector.distribution = .fillEqually
+        modeSelector.translatesAutoresizingMaskIntoConstraints = false
+        configureModeButton(textModeButton, title: "Text", symbol: "textformat")
+        configureModeButton(drawModeButton, title: "Draw", symbol: "pencil.tip")
+        textModeButton.addAction(UIAction { [weak self] _ in self?.enterTextMode() }, for: .touchUpInside)
+        drawModeButton.addAction(UIAction { [weak self] _ in self?.enterDrawMode() }, for: .touchUpInside)
+        modeSelector.addArrangedSubview(textModeButton)
+        modeSelector.addArrangedSubview(drawModeButton)
+        modeSelector.heightAnchor.constraint(equalToConstant: 34).isActive = true
+        bottomToolBar.addArrangedSubview(modeSelector)
 
         textCustomizePanel.translatesAutoresizingMaskIntoConstraints = false
         textCustomizePanel.backgroundColor = .clear
         textCustomizePanel.clipsToBounds = true
+        textCustomizePanel.layer.cornerRadius = 16
+        textCustomizePanel.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+        textCustomizePanel.layer.cornerCurve = .continuous
         textCustomizePanel.isHidden = true
 
         let panelSurface = DSOperationalSheetSurfaceView()
@@ -1209,20 +1324,30 @@ final class MarkupViewController: UIViewController, UIColorPickerViewControllerD
             panelSurface.bottomAnchor.constraint(equalTo: textCustomizePanel.bottomAnchor),
         ])
 
+        let grabber = UIView()
+        grabber.translatesAutoresizingMaskIntoConstraints = false
+        grabber.backgroundColor = UIColor.tertiaryLabel.withAlphaComponent(0.55)
+        grabber.layer.cornerRadius = 2.5
+        panelGrabber = grabber
+
         let panelTitle = UILabel()
         panelTitle.text = "Text"
-        panelTitle.font = DSUIKit.sectionTitleFont
+        panelTitle.font = .systemFont(ofSize: 17, weight: .semibold)
         panelTitle.textColor = MarkupEditorChromeUIKit.primaryText(traitCollection)
         panelTitle.translatesAutoresizingMaskIntoConstraints = false
+        panelTitle.setContentCompressionResistancePriority(.required, for: .vertical)
         panelTitleLabel = panelTitle
 
         let panelDone = UIButton(type: .system)
-        panelDone.setTitle("Close", for: .normal)
-        panelDone.titleLabel?.font = DSUIKit.bodyEmphasisFont
+        panelDone.setTitle("Done", for: .normal)
+        panelDone.titleLabel?.font = .systemFont(ofSize: 17, weight: .semibold)
         panelDone.setTitleColor(MarkupEditorChromeUIKit.headerActionText(traitCollection), for: .normal)
         panelDone.translatesAutoresizingMaskIntoConstraints = false
         panelDone.addTarget(self, action: #selector(panelHeaderTapped), for: .touchUpInside)
+        panelDone.accessibilityLabel = "Done"
+        panelDone.setContentCompressionResistancePriority(.required, for: .vertical)
         panelDoneButton = panelDone
+        DSUIKit.installPressFeedback(on: panelDone, scale: DS.Motion.pressScaleCompact)
 
         let headerDivider = UIView()
         headerDivider.backgroundColor = MarkupEditorChromeUIKit.divider(traitCollection)
@@ -1230,12 +1355,14 @@ final class MarkupViewController: UIViewController, UIColorPickerViewControllerD
         panelHeaderDivider = headerDivider
 
         textCustomizeScroll.translatesAutoresizingMaskIntoConstraints = false
-        textCustomizeScroll.alwaysBounceVertical = false
+        textCustomizeScroll.alwaysBounceVertical = true
         textCustomizeScroll.showsVerticalScrollIndicator = false
+        textCustomizeScroll.contentInsetAdjustmentBehavior = .never
         subsheetHost.translatesAutoresizingMaskIntoConstraints = false
         subsheetHost.isHidden = true
         canvaTextToolbar.translatesAutoresizingMaskIntoConstraints = false
 
+        textCustomizePanel.addSubview(grabber)
         textCustomizePanel.addSubview(panelTitle)
         textCustomizePanel.addSubview(panelDone)
         textCustomizePanel.addSubview(headerDivider)
@@ -1281,32 +1408,64 @@ final class MarkupViewController: UIViewController, UIColorPickerViewControllerD
             bottomToolBar.leadingAnchor.constraint(equalTo: bottomDock.leadingAnchor),
             bottomToolBar.trailingAnchor.constraint(equalTo: bottomDock.trailingAnchor),
             bottomToolBar.bottomAnchor.constraint(equalTo: bottomDock.safeAreaLayoutGuide.bottomAnchor),
-            panelTitle.topAnchor.constraint(equalTo: textCustomizePanel.topAnchor, constant: DSUIKit.headerVerticalPadding),
-            panelTitle.leadingAnchor.constraint(equalTo: textCustomizePanel.leadingAnchor, constant: DSUIKit.headerHorizontalPadding),
+
+            grabber.topAnchor.constraint(equalTo: textCustomizePanel.topAnchor, constant: 8),
+            grabber.centerXAnchor.constraint(equalTo: textCustomizePanel.centerXAnchor),
+            grabber.widthAnchor.constraint(equalToConstant: 36),
+            grabber.heightAnchor.constraint(equalToConstant: 5),
+
+            panelTitle.topAnchor.constraint(equalTo: grabber.bottomAnchor, constant: 12),
+            panelTitle.leadingAnchor.constraint(equalTo: textCustomizePanel.leadingAnchor, constant: 20),
             panelDone.centerYAnchor.constraint(equalTo: panelTitle.centerYAnchor),
-            panelDone.trailingAnchor.constraint(equalTo: textCustomizePanel.trailingAnchor, constant: -DSUIKit.headerHorizontalPadding),
-            headerDivider.topAnchor.constraint(equalTo: panelTitle.bottomAnchor, constant: DSUIKit.headerVerticalPadding),
+            panelDone.trailingAnchor.constraint(equalTo: textCustomizePanel.trailingAnchor, constant: -20),
+            headerDivider.topAnchor.constraint(equalTo: panelTitle.bottomAnchor, constant: 12),
             headerDivider.leadingAnchor.constraint(equalTo: textCustomizePanel.leadingAnchor),
             headerDivider.trailingAnchor.constraint(equalTo: textCustomizePanel.trailingAnchor),
             headerDivider.heightAnchor.constraint(equalToConstant: 1.0 / UIScreen.main.scale),
-            textCustomizeScroll.topAnchor.constraint(equalTo: headerDivider.bottomAnchor, constant: DS.Space.stack),
+
+            // Scroll fills remaining panel — no fixed height fighting the header.
+            textCustomizeScroll.topAnchor.constraint(equalTo: headerDivider.bottomAnchor, constant: 4),
             textCustomizeScroll.leadingAnchor.constraint(equalTo: textCustomizePanel.leadingAnchor),
             textCustomizeScroll.trailingAnchor.constraint(equalTo: textCustomizePanel.trailingAnchor),
-            textCustomizeScroll.heightAnchor.constraint(equalToConstant: 44),
-            subsheetHost.topAnchor.constraint(equalTo: textCustomizeScroll.bottomAnchor, constant: DS.Space.tight),
-            subsheetHost.leadingAnchor.constraint(equalTo: textCustomizePanel.leadingAnchor, constant: DSUIKit.contentHorizontalPadding),
-            subsheetHost.trailingAnchor.constraint(equalTo: textCustomizePanel.trailingAnchor, constant: -DSUIKit.contentHorizontalPadding),
-            subsheetHost.bottomAnchor.constraint(equalTo: textCustomizePanel.bottomAnchor, constant: -DS.Space.stack),
-            canvaTextToolbar.topAnchor.constraint(equalTo: textCustomizeScroll.contentLayoutGuide.topAnchor),
-            canvaTextToolbar.leadingAnchor.constraint(equalTo: textCustomizeScroll.frameLayoutGuide.leadingAnchor, constant: DSUIKit.contentHorizontalPadding),
-            canvaTextToolbar.trailingAnchor.constraint(equalTo: textCustomizeScroll.frameLayoutGuide.trailingAnchor, constant: -DSUIKit.contentHorizontalPadding),
-            canvaTextToolbar.bottomAnchor.constraint(equalTo: textCustomizeScroll.contentLayoutGuide.bottomAnchor),
-            canvaTextToolbar.heightAnchor.constraint(equalTo: textCustomizeScroll.frameLayoutGuide.heightAnchor),
-            canvaTextToolbar.widthAnchor.constraint(equalTo: textCustomizeScroll.frameLayoutGuide.widthAnchor, constant: -(DSUIKit.contentHorizontalPadding * 2)),
+            textCustomizeScroll.bottomAnchor.constraint(equalTo: textCustomizePanel.bottomAnchor, constant: -8),
+
+            // Legacy host kept collapsed so it cannot compress the header.
+            subsheetHost.leadingAnchor.constraint(equalTo: textCustomizePanel.leadingAnchor),
+            subsheetHost.trailingAnchor.constraint(equalTo: textCustomizePanel.trailingAnchor),
+            subsheetHost.bottomAnchor.constraint(equalTo: textCustomizePanel.bottomAnchor),
+            subsheetHost.heightAnchor.constraint(equalToConstant: 0),
+
+            canvaTextToolbar.topAnchor.constraint(equalTo: textCustomizeScroll.contentLayoutGuide.topAnchor, constant: 4),
+            canvaTextToolbar.leadingAnchor.constraint(equalTo: textCustomizeScroll.frameLayoutGuide.leadingAnchor, constant: 20),
+            canvaTextToolbar.trailingAnchor.constraint(equalTo: textCustomizeScroll.frameLayoutGuide.trailingAnchor, constant: -20),
+            canvaTextToolbar.bottomAnchor.constraint(equalTo: textCustomizeScroll.contentLayoutGuide.bottomAnchor, constant: -8),
+            canvaTextToolbar.widthAnchor.constraint(equalTo: textCustomizeScroll.frameLayoutGuide.widthAnchor, constant: -40),
         ])
         bottomDockBottomConstraint = bottomDock.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
         bottomDockBottomConstraint.isActive = true
         updateBottomDockHeight()
+    }
+
+    private func configureModeButton(_ button: UIButton, title: String, symbol: String) {
+        var config = UIButton.Configuration.plain()
+        config.title = title
+        config.image = UIImage(systemName: symbol)
+        config.imagePadding = 5
+        config.imagePlacement = .leading
+        config.cornerStyle = .capsule
+        config.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12)
+        config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+            var out = incoming
+            out.font = .systemFont(ofSize: 14, weight: .semibold)
+            return out
+        }
+        button.configuration = config
+        button.accessibilityLabel = title
+        DSUIKit.installPressFeedback(on: button, scale: DS.Motion.pressScaleCompact)
+    }
+
+    @objc private func modeSegmentTouched(_ sender: Any) {
+        // Kept for compatibility with older call sites — mode uses dedicated buttons.
     }
 
     override func viewSafeAreaInsetsDidChange() {
@@ -1338,7 +1497,14 @@ final class MarkupViewController: UIViewController, UIColorPickerViewControllerD
         syncDrawingToolsVisibility()
     }
 
-    // MARK: - Canva-style sub-sheets (open from toolbar chips, Close returns to main bar)
+    // MARK: - Legacy entry points (redirected)
+
+    @objc func openColorsSubsheet() { presentTextGroupSheet(.color) }
+    @objc func openTextColorSubsheet() { presentTextGroupSheet(.color) }
+    @objc func openBoxBackgroundSubsheet() { presentTextGroupSheet(.box) }
+    @objc func openAlignmentSubsheet() { presentTextGroupSheet(.layout) }
+    @objc func openSpacingSubsheet() { presentTextGroupSheet(.layout) }
+    @objc func openTextSizeSubsheet() { presentTextGroupSheet(.style) }
 
     func closeTextSubsheet() {
         isTextSubsheetOpen = false
@@ -1346,591 +1512,25 @@ final class MarkupViewController: UIViewController, UIColorPickerViewControllerD
         subsheetHost.isHidden = true
         textCustomizeScroll.isHidden = false
         panelTitleLabel?.text = "Text"
-        panelDoneButton?.setTitle("Close", for: .normal)
+        panelDoneButton?.setTitle("Done", for: .normal)
         if isTextCustomizePanelVisible {
-            customizePanelHeight.constant = textCustomizeCompactHeight
-            UIView.animate(withDuration: 0.36, delay: 0, usingSpringWithDamping: 0.86, initialSpringVelocity: 0) {
-                self.view.layoutIfNeeded()
-            }
+            customizePanelHeight.constant = textInspectorPanelHeight
+            UIView.animate(withDuration: 0.22) { self.view.layoutIfNeeded() }
         }
     }
 
     private func presentTextSubsheet(title: String, body: UIView) {
-        isTextSubsheetOpen = true
-        subsheetHost.subviews.forEach { $0.removeFromSuperview() }
-        panelTitleLabel?.text = title
-        panelTitleLabel?.textColor = MarkupEditorChromeUIKit.primaryText(traitCollection)
-        panelDoneButton?.setTitle("Close", for: .normal)
-        panelDoneButton?.setTitleColor(MarkupEditorChromeUIKit.headerActionText(traitCollection), for: .normal)
-        textCustomizeScroll.isHidden = true
-        subsheetHost.isHidden = false
-        subsheetHost.backgroundColor = .clear
-        body.translatesAutoresizingMaskIntoConstraints = false
-        subsheetHost.addSubview(body)
-        NSLayoutConstraint.activate([
-            body.topAnchor.constraint(equalTo: subsheetHost.topAnchor),
-            body.leadingAnchor.constraint(equalTo: subsheetHost.leadingAnchor),
-            body.trailingAnchor.constraint(equalTo: subsheetHost.trailingAnchor),
-            body.bottomAnchor.constraint(equalTo: subsheetHost.bottomAnchor),
-        ])
-        customizePanelHeight.constant = textCustomizeSubsheetHeight
-        elevateMarkupChrome()
-        DSUIKit.animateOperationalSheet { self.view.layoutIfNeeded() }
-    }
-
-    private func wrapSubsheetScroll(_ stack: UIStackView) -> UIScrollView {
-        let scroll = UIScrollView()
-        scroll.showsVerticalScrollIndicator = true
-        scroll.backgroundColor = .clear
-        stack.axis = .vertical
-        stack.spacing = 8
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        scroll.addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 2),
-            stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
-            stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -6),
-            stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
-        ])
-        return scroll
-    }
-
-    @objc func openColorsSubsheet() {
-        guard activeBox() != nil else { return }
-        let stack = UIStackView()
-        stack.axis = .vertical
-        stack.spacing = 12
-        stack.addArrangedSubview(subsheetNavRow(
-            title: "Text color",
-            detail: "Solid & gradient",
-            action: #selector(openTextColorSubsheet)
-        ))
-        stack.addArrangedSubview(subsheetNavRow(
-            title: "Text box background",
-            detail: "Fill, style & gradient",
-            action: #selector(openBoxBackgroundSubsheet)
-        ))
-        presentTextSubsheet(title: "Colors", body: wrapSubsheetScroll(stack))
-    }
-
-    @objc func openTextColorSubsheet() {
-        guard let box = activeBox() else { return }
-        let stack = UIStackView()
-
-        stack.addArrangedSubview(subsheetSectionTitle("Text color"))
-        stack.addArrangedSubview(colorPickerRow(
-            leadingTitle: "Color",
-            color: box.elementStyle.textColor,
-            action: #selector(pickCaptionColor)
-        ))
-        stack.addArrangedSubview(colorPickerRow(
-            leadingTitle: "Gradient",
-            color: box.elementStyle.textGradientEndColor,
-            action: #selector(pickTextGradientEndColor)
-        ))
-
-        stack.addArrangedSubview(subsheetSectionTitle("Gradient presets"))
-        stack.addArrangedSubview(labeledGradientPresetList(MarkupTextColorPresets.textGradients) { [weak self] index in
-            self?.applyTextGradientPresetTag(index)
-        })
-
-        stack.addArrangedSubview(subsheetSectionTitle("Outline"))
-        stack.addArrangedSubview(colorPickerRow(
-            leadingTitle: "Color",
-            color: box.elementStyle.outlineColor,
-            action: #selector(pickTextOutlineColor)
-        ))
-        stack.addArrangedSubview(spacingStepperRow(
-            title: "Outline width",
-            value: Int(box.elementStyle.outlineWidth.rounded()),
-            unitSuffix: "pt",
-            onChange: { [weak self] v in
-                guard let box = self?.activeBox() else { return }
-                box.elementStyle.outlineWidth = CGFloat(v)
-                self?.markupStyleDidChange()
-            }
-        ))
-
-        presentTextSubsheet(title: "Text color", body: wrapSubsheetScroll(stack))
-    }
-
-    @objc func openBoxBackgroundSubsheet() {
-        guard let box = activeBox() else { return }
-        let stack = UIStackView()
-
-        stack.addArrangedSubview(subsheetSectionTitle("Box fill"))
-        stack.addArrangedSubview(colorPickerRow(
-            leadingTitle: "Color",
-            color: box.fillColor,
-            action: #selector(pickBoxBackgroundColor)
-        ))
-        stack.addArrangedSubview(colorPickerRow(
-            leadingTitle: "Gradient",
-            color: box.fillSecondaryColor,
-            action: #selector(pickBoxSecondaryColor)
-        ))
-
-        stack.addArrangedSubview(subsheetSectionTitle("Style"))
-        let styleRow = UIStackView()
-        styleRow.axis = .horizontal
-        styleRow.spacing = 8
-        styleRow.distribution = .fillEqually
-        for (title, style, sel) in [
-            ("Clear", MarkupTextBackgroundStyle.transparent, #selector(setBgTransparent)),
-            ("Solid", MarkupTextBackgroundStyle.solid, #selector(setBgSolid)),
-            ("Glass", MarkupTextBackgroundStyle.glass, #selector(setBgGlass)),
-            ("Gradient", MarkupTextBackgroundStyle.gradient, #selector(setBgGradient)),
-        ] {
-            styleRow.addArrangedSubview(subsheetChipButton(title: title, action: sel, selected: box.backgroundStyle == style))
-        }
-        stack.addArrangedSubview(styleRow)
-
-        stack.addArrangedSubview(subsheetSectionTitle("Gradient presets"))
-        stack.addArrangedSubview(labeledGradientPresetList(MarkupTextColorPresets.boxGradients) { [weak self] index in
-            self?.applyBoxGradientPresetTag(index)
-        })
-
-        let opacityRow = UIStackView()
-        opacityRow.axis = .horizontal
-        opacityRow.spacing = 10
-        opacityRow.alignment = .center
-        let opacityLabel = subsheetSectionTitle("Opacity \(Int(box.fillOpacity * 100))%")
-        opacityLabel.setContentHuggingPriority(.required, for: .horizontal)
-        let slider = UISlider()
-        slider.minimumValue = 0
-        slider.maximumValue = 1
-        slider.value = Float(box.fillOpacity)
-        slider.tintColor = MarkupEditorChromeUIKit.sliderTint(traitCollection)
-        slider.addAction(UIAction { [weak box] _ in
-            guard let box else { return }
-            box.fillOpacity = CGFloat(slider.value)
-            box.applyBackgroundStyle()
-            opacityLabel.text = "Opacity \(Int(box.fillOpacity * 100))%"
-        }, for: .valueChanged)
-        opacityRow.addArrangedSubview(opacityLabel)
-        opacityRow.addArrangedSubview(slider)
-        stack.addArrangedSubview(opacityRow)
-
-        presentTextSubsheet(title: "Text box background", body: wrapSubsheetScroll(stack))
-    }
-
-    @objc func openAlignmentSubsheet() {
-        let stack = UIStackView()
-        stack.axis = .vertical
-        stack.spacing = 10
-        stack.addArrangedSubview(subsheetSectionTitle("Align text inside the box"))
-        for (title, sel) in [
-            ("Left", #selector(alignTextLeft)),
-            ("Center", #selector(alignTextCenter)),
-            ("Right", #selector(alignTextRight)),
-        ] {
-            stack.addArrangedSubview(subsheetChipButton(title: title, action: sel, height: 44))
-        }
-        presentTextSubsheet(title: "Alignment", body: stack)
-    }
-
-    @objc func openSpacingSubsheet() {
-        guard let box = activeBox() else { return }
-        let stack = UIStackView()
-        stack.axis = .vertical
-        stack.spacing = 14
-        stack.addArrangedSubview(subsheetSectionTitle("Inner padding"))
-        stack.addArrangedSubview(subsheetCaptionLabel("Values are in points (pt) — the same unit as font size. Typical caption spacing: 10–12 pt top/bottom, 14–18 pt left/right."))
-        stack.addArrangedSubview(spacingStepperRow(
-            title: "Top",
-            value: Int(box.contentPadding.top),
-            onChange: { [weak box] v in box?.contentPadding.top = CGFloat(v); box?.applyContentInsetsToViews(); self.markupStyleDidChange() }
-        ))
-        stack.addArrangedSubview(spacingStepperRow(
-            title: "Bottom",
-            value: Int(box.contentPadding.bottom),
-            onChange: { [weak box] v in box?.contentPadding.bottom = CGFloat(v); box?.applyContentInsetsToViews(); self.markupStyleDidChange() }
-        ))
-        stack.addArrangedSubview(spacingStepperRow(
-            title: "Left",
-            value: Int(box.contentPadding.left),
-            onChange: { [weak box] v in box?.contentPadding.left = CGFloat(v); box?.applyContentInsetsToViews(); self.markupStyleDidChange() }
-        ))
-        stack.addArrangedSubview(spacingStepperRow(
-            title: "Right",
-            value: Int(box.contentPadding.right),
-            onChange: { [weak box] v in box?.contentPadding.right = CGFloat(v); box?.applyContentInsetsToViews(); self.markupStyleDidChange() }
-        ))
-        stack.addArrangedSubview(subsheetSectionTitle("Side margin"))
-        stack.addArrangedSubview(subsheetCaptionLabel("Extra space outside the colored box, in points (pt)."))
-        stack.addArrangedSubview(spacingStepperRow(
-            title: "Left & right",
-            value: Int(box.marginHorizontal),
-            onChange: { [weak box] v in box?.marginHorizontal = CGFloat(v); box?.applyContentInsetsToViews(); self.markupStyleDidChange() }
-        ))
-        let wrap = UIScrollView()
-        wrap.addSubview(stack)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: wrap.contentLayoutGuide.topAnchor),
-            stack.leadingAnchor.constraint(equalTo: wrap.contentLayoutGuide.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: wrap.contentLayoutGuide.trailingAnchor),
-            stack.bottomAnchor.constraint(equalTo: wrap.contentLayoutGuide.bottomAnchor),
-            stack.widthAnchor.constraint(equalTo: wrap.frameLayoutGuide.widthAnchor),
-        ])
-        presentTextSubsheet(title: "Spacing", body: wrap)
-    }
-
-    @objc func openTextSizeSubsheet() {
-        guard let box = activeBox() else { return }
-        let stack = UIStackView()
-        stack.axis = .horizontal
-        stack.spacing = 16
-        stack.alignment = .center
-        stack.distribution = .equalCentering
-
-        let minus = UIButton(type: .system)
-        minus.setImage(UIImage(systemName: "minus.circle.fill"), for: .normal)
-        minus.addTarget(self, action: #selector(shrinkCaptionFontForSubsheet), for: .touchUpInside)
-        let label = UILabel()
-        label.font = .systemFont(ofSize: 28, weight: .bold)
-        label.textAlignment = .center
-        label.text = "\(Int(box.elementStyle.fontSize)) pt"
-        label.tag = 9001
-        let plus = UIButton(type: .system)
-        plus.setImage(UIImage(systemName: "plus.circle.fill"), for: .normal)
-        plus.addTarget(self, action: #selector(growCaptionFontForSubsheet), for: .touchUpInside)
-        stack.addArrangedSubview(minus)
-        stack.addArrangedSubview(label)
-        stack.addArrangedSubview(plus)
-        presentTextSubsheet(title: "Font size", body: stack)
-    }
-
-    @objc private func growCaptionFontForSubsheet() {
-        growCaptionFont()
-        refreshFontSizeSubsheetLabel()
-    }
-
-    @objc private func shrinkCaptionFontForSubsheet() {
-        shrinkCaptionFont()
-        refreshFontSizeSubsheetLabel()
-    }
-
-    private func refreshFontSizeSubsheetLabel() {
-        if let label = subsheetHost.viewWithTag(9001) as? UILabel, let box = activeBox() {
-            label.text = "\(Int(box.elementStyle.fontSize)) pt"
-        }
-    }
-
-    private func subsheetSectionTitle(_ text: String) -> UILabel {
-        let l = UILabel()
-        l.text = text
-        l.font = DSUIKit.microFont
-        l.textColor = MarkupEditorChromeUIKit.captionLabel(traitCollection)
-        l.numberOfLines = 0
-        return l
-    }
-
-    private func subsheetCaptionLabel(_ text: String) -> UILabel {
-        let l = UILabel()
-        l.text = text
-        l.font = DSUIKit.captionFont
-        l.textColor = MarkupEditorChromeUIKit.captionLabel(traitCollection)
-        l.numberOfLines = 2
-        return l
-    }
-
-    private func subsheetNavRow(title: String, detail: String, action: Selector) -> UIButton {
-        let btn = UIButton(type: .system)
-        btn.contentHorizontalAlignment = .leading
-        btn.backgroundColor = MarkupEditorChromeUIKit.chipBackground(traitCollection)
-        btn.layer.cornerRadius = DS.Radius.chip
-        btn.layer.cornerCurve = .continuous
-        btn.layer.borderWidth = 1
-        btn.layer.borderColor = MarkupEditorChromeUIKit.divider(traitCollection).cgColor
-        btn.heightAnchor.constraint(greaterThanOrEqualToConstant: 46).isActive = true
-        var config = UIButton.Configuration.plain()
-        config.title = title
-        config.subtitle = detail
-        config.image = UIImage(systemName: "chevron.right")
-        config.imagePlacement = .trailing
-        config.imagePadding = 6
-        config.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 10)
-        config.baseForegroundColor = MarkupEditorChromeUIKit.primaryText(traitCollection)
-        config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-            var out = incoming
-            out.font = .systemFont(ofSize: 14, weight: .semibold)
-            return out
-        }
-        let captionInk = MarkupEditorChromeUIKit.captionLabel(traitCollection)
-        config.subtitleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-            var out = incoming
-            out.font = .systemFont(ofSize: 11, weight: .medium)
-            out.foregroundColor = captionInk
-            return out
-        }
-        btn.configuration = config
-        btn.addTarget(self, action: action, for: .touchUpInside)
-        DSUIKit.installPressFeedback(on: btn, scale: DS.Motion.pressScaleCompact)
-        return btn
-    }
-
-    private func subsheetChipButton(title: String, action: Selector, height: CGFloat = 32, selected: Bool = false) -> UIButton {
-        let b = UIButton(type: .system)
-        b.setTitle(title, for: .normal)
-        b.setTitleColor(MarkupEditorChromeUIKit.controlLabel(traitCollection), for: .normal)
-        b.titleLabel?.font = .systemFont(ofSize: 13, weight: .semibold)
-        b.backgroundColor = selected
-            ? MarkupEditorChromeUIKit.chipSelected(traitCollection)
-            : MarkupEditorChromeUIKit.chipBackground(traitCollection)
-        b.layer.cornerRadius = DS.Radius.chip
-        b.layer.cornerCurve = .continuous
-        b.layer.borderWidth = selected ? 1.5 : 1
-        b.layer.borderColor = (selected
-            ? MarkupEditorChromeUIKit.accent(traitCollection)
-            : MarkupEditorChromeUIKit.divider(traitCollection)).cgColor
-        b.heightAnchor.constraint(equalToConstant: height).isActive = true
-        b.addTarget(self, action: action, for: .touchUpInside)
-        DSUIKit.installPressFeedback(on: b, scale: DS.Motion.pressScaleCompact)
-        return b
-    }
-
-    private func colorPickerRow(leadingTitle: String, color: UIColor, action: Selector) -> UIStackView {
-        let row = UIStackView()
-        row.axis = .horizontal
-        row.spacing = 12
-        row.alignment = .center
-        let title = UILabel()
-        title.text = leadingTitle
-        title.font = .systemFont(ofSize: 13, weight: .semibold)
-        title.textColor = MarkupEditorChromeUIKit.controlLabel(traitCollection)
-        title.widthAnchor.constraint(equalToConstant: 76).isActive = true
-        let swatch = UIButton(type: .custom)
-        swatch.backgroundColor = color
-        swatch.layer.cornerRadius = DS.Radius.chip
-        swatch.layer.borderWidth = 1.5
-        swatch.layer.borderColor = MarkupEditorChromeUIKit.divider(traitCollection).cgColor
-        swatch.widthAnchor.constraint(equalToConstant: 30).isActive = true
-        swatch.heightAnchor.constraint(equalToConstant: 30).isActive = true
-        swatch.addTarget(self, action: action, for: .touchUpInside)
-        DSUIKit.installPressFeedback(on: swatch, scale: DS.Motion.pressScaleIcon)
-        let hint = subsheetCaptionLabel("Color wheel")
-        row.addArrangedSubview(title)
-        row.addArrangedSubview(swatch)
-        row.addArrangedSubview(hint)
-        return row
-    }
-
-    private func spacingStepperRow(
-        title: String,
-        value: Int,
-        unitSuffix: String = "pt",
-        maxValue: Int = 48,
-        onChange: @escaping (Int) -> Void
-    ) -> UIStackView {
-        let row = UIStackView()
-        row.axis = .horizontal
-        row.spacing = 10
-        row.alignment = .center
-        row.backgroundColor = MarkupEditorChromeUIKit.chipBackground(traitCollection)
-        row.layer.cornerRadius = 12
-        row.layer.cornerCurve = .continuous
-        row.isLayoutMarginsRelativeArrangement = true
-        row.layoutMargins = UIEdgeInsets(top: 10, left: 12, bottom: 10, right: 12)
-        let ink = MarkupEditorChromeUIKit.controlLabel(traitCollection)
-        let label = UILabel()
-        label.text = title
-        label.font = .systemFont(ofSize: 15, weight: .semibold)
-        label.textColor = ink
-        label.widthAnchor.constraint(equalToConstant: 110).isActive = true
-        let valueLabel = UILabel()
-        valueLabel.text = "\(value) \(unitSuffix)"
-        valueLabel.font = .monospacedDigitSystemFont(ofSize: 15, weight: .bold)
-        valueLabel.textColor = ink
-        valueLabel.textAlignment = .center
-        valueLabel.widthAnchor.constraint(equalToConstant: 56).isActive = true
-        let minus = subsheetStepperButton(symbol: "minus")
-        let plus = subsheetStepperButton(symbol: "plus")
-        var current = value
-        minus.addAction(UIAction { _ in
-            current = max(0, current - 1)
-            valueLabel.text = "\(current) \(unitSuffix)"
-            onChange(current)
-        }, for: .touchUpInside)
-        plus.addAction(UIAction { _ in
-            current = min(maxValue, current + 1)
-            valueLabel.text = "\(current) \(unitSuffix)"
-            onChange(current)
-        }, for: .touchUpInside)
-        row.addArrangedSubview(label)
-        row.addArrangedSubview(minus)
-        row.addArrangedSubview(valueLabel)
-        row.addArrangedSubview(plus)
-        return row
-    }
-
-    private func labeledGradientPresetList(
-        _ presets: [(String, UIColor, UIColor)],
-        onPick: @escaping (Int) -> Void
-    ) -> UIView {
-        let list = UIStackView()
-        list.axis = .vertical
-        list.spacing = 8
-        for (index, preset) in presets.enumerated() {
-            let row = UIButton(type: .system)
-            row.contentHorizontalAlignment = .leading
-            row.backgroundColor = MarkupEditorChromeUIKit.chipBackground(traitCollection)
-            row.layer.cornerRadius = 12
-            row.layer.cornerCurve = .continuous
-            row.layer.borderWidth = 1
-            row.layer.borderColor = MarkupEditorChromeUIKit.divider(traitCollection).cgColor
-            row.heightAnchor.constraint(equalToConstant: 48).isActive = true
-
-            var config = UIButton.Configuration.plain()
-            config.title = preset.0
-            config.image = gradientSwatchImage(start: preset.1, end: preset.2, size: CGSize(width: 56, height: 28))
-            config.imagePlacement = .trailing
-            config.imagePadding = 10
-            config.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 14, bottom: 8, trailing: 12)
-            config.baseForegroundColor = MarkupEditorChromeUIKit.primaryText(traitCollection)
-            config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-                var out = incoming
-                out.font = .systemFont(ofSize: 14, weight: .semibold)
-                return out
-            }
-            row.configuration = config
-            row.tag = index
-            row.addAction(UIAction { [weak row] _ in
-                guard let row else { return }
-                onPick(row.tag)
-            }, for: .touchUpInside)
-            list.addArrangedSubview(row)
-        }
-        return list
-    }
-
-    private func gradientSwatchImage(start: UIColor, end: UIColor, size: CGSize) -> UIImage {
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = UIScreen.main.scale
-        format.opaque = false
-        return UIGraphicsImageRenderer(size: size, format: format).image { ctx in
-            let rect = CGRect(origin: .zero, size: size)
-            let path = UIBezierPath(roundedRect: rect, cornerRadius: 8)
-            path.addClip()
-            let colors = [start.cgColor, end.cgColor] as CFArray
-            if let g = CGGradient(
-                colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                colors: colors,
-                locations: [0, 1]
-            ) {
-                ctx.cgContext.drawLinearGradient(
-                    g,
-                    start: CGPoint(x: rect.minX, y: rect.midY),
-                    end: CGPoint(x: rect.maxX, y: rect.midY),
-                    options: []
-                )
-            }
-        }
-    }
-
-    private func subsheetStepperButton(symbol: String) -> UIButton {
-        let b = UIButton(type: .system)
-        let cfg = UIImage.SymbolConfiguration(pointSize: 14, weight: .bold)
-        b.setImage(UIImage(systemName: symbol, withConfiguration: cfg), for: .normal)
-        b.tintColor = MarkupEditorChromeUIKit.controlLabel(traitCollection)
-        b.backgroundColor = MarkupEditorChromeUIKit.panelBackground(traitCollection)
-        b.layer.cornerRadius = 8
-        b.layer.borderWidth = 1
-        b.layer.borderColor = MarkupEditorChromeUIKit.divider(traitCollection).cgColor
-        b.widthAnchor.constraint(equalToConstant: 36).isActive = true
-        b.heightAnchor.constraint(equalToConstant: 36).isActive = true
-        return b
-    }
-
-    private func colorSwatchGrid(_ colors: [UIColor], onPick: @escaping (UIColor) -> Void) -> UIView {
-        let grid = UIStackView()
-        grid.axis = .vertical
-        grid.spacing = 10
-        let columns = 6
-        for chunkStart in stride(from: 0, to: colors.count, by: columns) {
-            let row = UIStackView()
-            row.axis = .horizontal
-            row.spacing = 10
-            row.alignment = .center
-            let end = min(chunkStart + columns, colors.count)
-            for i in chunkStart..<end {
-                let btn = UIButton(type: .custom)
-                btn.backgroundColor = colors[i]
-                btn.layer.cornerRadius = 16
-                btn.layer.borderWidth = 2
-                btn.layer.borderColor = MarkupEditorChromeUIKit.divider(traitCollection).cgColor
-                btn.widthAnchor.constraint(equalToConstant: 32).isActive = true
-                btn.heightAnchor.constraint(equalToConstant: 32).isActive = true
-                let picked = colors[i]
-                btn.addAction(UIAction { _ in onPick(picked) }, for: .touchUpInside)
-                row.addArrangedSubview(btn)
-            }
-            let spacer = UIView()
-            spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-            row.addArrangedSubview(spacer)
-            grid.addArrangedSubview(row)
-        }
-        return grid
-    }
-
-    private func gradientPresetRow(
-        _ presets: [(String, UIColor, UIColor)],
-        tagBase: Int,
-        onPick: @escaping (Int) -> Void
-    ) -> UIStackView {
-        let row = UIStackView()
-        row.axis = .horizontal
-        row.spacing = 10
-        for (i, (_, c1, c2)) in presets.enumerated() {
-            let btn = UIButton(type: .custom)
-            btn.tag = tagBase + i
-            btn.layer.cornerRadius = 16
-            btn.clipsToBounds = true
-            btn.widthAnchor.constraint(equalToConstant: 36).isActive = true
-            btn.heightAnchor.constraint(equalToConstant: 36).isActive = true
-            let g = CAGradientLayer()
-            g.frame = CGRect(x: 0, y: 0, width: 36, height: 36)
-            g.colors = [c1.cgColor, c2.cgColor]
-            g.startPoint = CGPoint(x: 0, y: 0.5)
-            g.endPoint = CGPoint(x: 1, y: 0.5)
-            g.cornerRadius = 16
-            btn.layer.insertSublayer(g, at: 0)
-            btn.addAction(UIAction { [weak btn] _ in
-                guard let btn else { return }
-                onPick(btn.tag - tagBase)
-            }, for: .touchUpInside)
-            row.addArrangedSubview(btn)
-        }
-        return row
-    }
-
-    private func applyTextGradientPresetTag(_ index: Int) {
-        let presets = MarkupTextColorPresets.textGradients
-        guard index >= 0, index < presets.count, let box = activeBox() else { return }
-        let p = presets[index]
-        box.elementStyle.textColor = p.1
-        box.elementStyle.textGradientEndColor = p.2
-        box.elementStyle.usesTextGradient = true
-        markupStyleDidChange()
-    }
-
-    private func applyBoxGradientPresetTag(_ index: Int) {
-        let presets = MarkupTextColorPresets.boxGradients
-        guard index >= 0, index < presets.count, let box = activeBox() else { return }
-        let p = presets[index]
-        box.fillColor = p.1
-        box.fillSecondaryColor = p.2
-        box.fillOpacity = 1.0
-        box.backgroundStyle = .gradient
-        box.applyBackgroundStyle()
-        markupStyleDidChange()
+        // Intentionally disabled — formatting stays in the compact inspector.
+        // Keep method so any residual callers do not crash.
+        _ = title
+        _ = body
+        closeTextSubsheet()
     }
 
     private func setTextCustomizePanelVisible(_ visible: Bool) {
         isTextCustomizePanelVisible = visible
         textCustomizePanel.isHidden = !visible
-        customizePanelHeight.constant = visible ? (isTextSubsheetOpen ? textCustomizeSubsheetHeight : textCustomizeCompactHeight) : 0
+        customizePanelHeight.constant = visible ? textInspectorPanelHeight : 0
         imageBottomToToolbar.isActive = !visible
         imageBottomToCustomize.isActive = visible
 
@@ -1959,15 +1559,20 @@ final class MarkupViewController: UIViewController, UIColorPickerViewControllerD
 
     func presentAuxiliary(_ controller: UIViewController) {
         syncDrawingToolsVisibility()
-        let presenter = navigationController ?? self
+        let presenter = presentedViewController ?? navigationController ?? self
         controller.modalPresentationStyle = .pageSheet
         if let sheet = controller.sheetPresentationController {
             sheet.detents = [.medium(), .large()]
+            sheet.selectedDetentIdentifier = .medium
             sheet.prefersGrabberVisible = true
+            sheet.prefersScrollingExpandsWhenScrolledToEdge = false
         }
         let presentBlock = { presenter.present(controller, animated: true) }
-        if presenter.presentedViewController != nil {
-            presenter.dismiss(animated: false, completion: presentBlock)
+        // If a group sheet is already up, present the color/font picker from it.
+        if let top = presentedViewController {
+            top.present(controller, animated: true)
+        } else if let nav = navigationController, nav.presentedViewController != nil {
+            nav.presentedViewController?.present(controller, animated: true)
         } else {
             presentBlock()
         }
@@ -1980,11 +1585,19 @@ final class MarkupViewController: UIViewController, UIColorPickerViewControllerD
     @objc private func canvasBackgroundTapped(_ gesture: UITapGestureRecognizer) {
         let point = gesture.location(in: overlayHost)
         guard !textBoxes.contains(where: { $0.frame.contains(point) }) else { return }
-        interactionMode = .idle
+        commitActiveTextEditing()
         deselectAllTextBoxes()
-        setTextCustomizePanelVisible(false)
+        if interactionMode == .text {
+            // Stay in Text mode with an actionable inspector (Add Text), not a dead control.
+            setTextCustomizePanelVisible(true)
+            canvaTextToolbar.refreshFor(nil)
+        } else {
+            interactionMode = .idle
+            setTextCustomizePanelVisible(false)
+        }
         updateModeButtonChrome()
         syncDrawingToolsVisibility()
+        refreshMoreMenu()
     }
 
     private func deselectAllTextBoxes() {
@@ -2053,9 +1666,7 @@ final class MarkupViewController: UIViewController, UIColorPickerViewControllerD
     func ensureActiveTextBoxVisible(animated: Bool) {
         guard let box = selectedTextBox ?? textBoxes.first(where: { $0.textView.isFirstResponder }) else { return }
         let boxInView = box.convert(box.bounds, to: view)
-        let panelH = isTextCustomizePanelVisible
-            ? (isTextSubsheetOpen ? textCustomizeSubsheetHeight : textCustomizeCompactHeight)
-            : 0
+        let panelH = isTextCustomizePanelVisible ? textInspectorPanelHeight : 0
         let safeBottom = view.bounds.height - keyboardOverlap - bottomToolbarHeight - panelH - 8
         guard boxInView.maxY > safeBottom else {
             constrainTextBox(box)
@@ -2068,23 +1679,36 @@ final class MarkupViewController: UIViewController, UIColorPickerViewControllerD
         constrainTextBox(box)
     }
 
-    @objc private func addTextBoxTapped() {
-        enterTextMode()
+    @objc func addTextBoxTapped() {
+        addTextBox(focus: true)
     }
 
     func addTextBox(focus: Bool) {
         interactionMode = .text
         let box = MarkupTextBoxView(frame: .zero)
         box.markupHost = self
+        // Default NEW text: white on dark 50% box — only applied to newly created objects.
+        box.elementStyle.textColor = .white
+        box.elementStyle.usesTextGradient = false
+        box.elementStyle.plainText = ""
+        box.elementStyle.fontSize = 24
+        box.elementStyle.isBold = true
+        box.elementStyle.alignment = .center
+        box.backgroundStyle = .solid
+        box.fillColor = .black
+        box.fillOpacity = 0.50
+        box.applyBackgroundStyle()
+        box.refreshFromStyle()
         let ir = imageRectInOverlay()
-        let w = min(ir.width - 16, 280)
-        let h = max(56, MarkupTextBoxView.minimumHeight(for: box.elementStyle.fontSize, padding: box.contentPadding) + 16)
+        let w = min(ir.width - 24, 220)
+        let h = max(44, MarkupTextBoxView.minimumHeight(for: box.elementStyle.fontSize, padding: box.contentPadding) + 8)
         box.frame = CGRect(x: ir.midX - w / 2, y: ir.midY - h / 2, width: w, height: h)
         overlayHost.addSubview(box)
         textBoxes.append(box)
         selectTextBox(box, beginEditing: focus)
         updateModeButtonChrome()
         syncDrawingToolsVisibility()
+        refreshMoreMenu()
     }
 
     func selectTextBox(_ box: MarkupTextBoxView, beginEditing: Bool = false) {
@@ -2095,16 +1719,21 @@ final class MarkupViewController: UIViewController, UIColorPickerViewControllerD
         }
         selectedTextBox = box
         box.setSelected(true)
-        if beginEditing {
-            box.beginEditing()
-        }
         if !isTextCustomizePanelVisible {
             setTextCustomizePanelVisible(true)
         } else {
             canvaTextToolbar.refreshFor(box)
             syncDrawingToolsVisibility()
         }
+        if beginEditing {
+            // Begin editing after inspector is visible so keyboard is not interrupted by layout.
+            DispatchQueue.main.async { [weak self, weak box] in
+                guard let self, let box, self.selectedTextBox === box else { return }
+                box.beginEditing()
+            }
+        }
         updateModeButtonChrome()
+        refreshMoreMenu()
     }
 
     @objc func deleteSelectedTextBox() {
@@ -2113,16 +1742,22 @@ final class MarkupViewController: UIViewController, UIColorPickerViewControllerD
     }
 
     private func removeTextBox(_ box: MarkupTextBoxView) {
+        // Dismiss any open formatting sheet tied to this object.
+        if let presented = presentedViewController ?? navigationController?.presentedViewController {
+            presented.dismiss(animated: true)
+        }
         textBoxes.removeAll { $0 === box }
         box.removeFromSuperview()
         if selectedTextBox === box {
             selectedTextBox = nil
-            canvaTextToolbar.refreshFor(nil)
         }
-        if textBoxes.isEmpty, isTextCustomizePanelVisible {
-            setTextCustomizePanelVisible(false)
-        }
+        // Remain in Text mode; keep inspector useful (Add Text) instead of a dead state.
+        interactionMode = .text
+        updateModeButtonChrome()
+        setTextCustomizePanelVisible(true)
+        canvaTextToolbar.refreshFor(nil)
         syncDrawingToolsVisibility()
+        refreshMoreMenu()
     }
 
     @objc func duplicateSelectedTextBox() {
@@ -2211,19 +1846,19 @@ final class MarkupViewController: UIViewController, UIColorPickerViewControllerD
         closeTextCustomizePanel()
     }
 
-    @objc fileprivate func shrinkCaptionFont() {
+    @objc func shrinkCaptionFont() {
         guard let box = activeBox() else { return }
         box.elementStyle.fontSize = max(12, box.elementStyle.fontSize - 2)
         markupStyleDidChange()
     }
 
-    @objc fileprivate func growCaptionFont() {
+    @objc func growCaptionFont() {
         guard let box = activeBox() else { return }
         box.elementStyle.fontSize = min(72, box.elementStyle.fontSize + 2)
         markupStyleDidChange()
     }
 
-    @objc fileprivate func pickCaptionColor() {
+    @objc func pickCaptionColor() {
         colorPickTarget = .text
         let picker = UIColorPickerViewController()
         picker.selectedColor = activeBox()?.elementStyle.textColor ?? .white
@@ -2232,7 +1867,7 @@ final class MarkupViewController: UIViewController, UIColorPickerViewControllerD
         presentAuxiliary(picker)
     }
 
-    @objc fileprivate func pickTextGradientEndColor() {
+    @objc func pickTextGradientEndColor() {
         colorPickTarget = .textGradientEnd
         let picker = UIColorPickerViewController()
         picker.selectedColor = activeBox()?.elementStyle.textGradientEndColor ?? .white
@@ -2241,7 +1876,7 @@ final class MarkupViewController: UIViewController, UIColorPickerViewControllerD
         presentAuxiliary(picker)
     }
 
-    @objc fileprivate func pickTextOutlineColor() {
+    @objc func pickTextOutlineColor() {
         colorPickTarget = .textOutline
         let picker = UIColorPickerViewController()
         picker.selectedColor = activeBox()?.elementStyle.outlineColor ?? .black
@@ -2250,7 +1885,7 @@ final class MarkupViewController: UIViewController, UIColorPickerViewControllerD
         presentAuxiliary(picker)
     }
 
-    @objc fileprivate func pickBoxBackgroundColor() {
+    @objc func pickBoxBackgroundColor() {
         colorPickTarget = .boxPrimary
         let picker = UIColorPickerViewController()
         picker.selectedColor = activeBox()?.fillColor ?? .black
@@ -2259,7 +1894,7 @@ final class MarkupViewController: UIViewController, UIColorPickerViewControllerD
         presentAuxiliary(picker)
     }
 
-    @objc fileprivate func pickBoxSecondaryColor() {
+    @objc func pickBoxSecondaryColor() {
         colorPickTarget = .boxSecondary
         let picker = UIColorPickerViewController()
         picker.selectedColor = activeBox()?.fillSecondaryColor ?? .darkGray
@@ -2268,7 +1903,7 @@ final class MarkupViewController: UIViewController, UIColorPickerViewControllerD
         presentAuxiliary(picker)
     }
 
-    @objc fileprivate func applyTextGradientPreset(_ sender: UIButton) {
+    @objc func applyTextGradientPreset(_ sender: UIButton) {
         let presets = MarkupTextColorPresets.textGradients
         guard sender.tag >= 0, sender.tag < presets.count, let box = activeBox() else { return }
         let p = presets[sender.tag]
@@ -2278,7 +1913,7 @@ final class MarkupViewController: UIViewController, UIColorPickerViewControllerD
         markupStyleDidChange()
     }
 
-    @objc fileprivate func applyBoxGradientPreset(_ sender: UIButton) {
+    @objc func applyBoxGradientPreset(_ sender: UIButton) {
         let presets = MarkupTextColorPresets.boxGradients
         guard sender.tag >= 0, sender.tag < presets.count, let box = activeBox() else { return }
         let p = presets[sender.tag]
@@ -2316,25 +1951,26 @@ final class MarkupViewController: UIViewController, UIColorPickerViewControllerD
         markupStyleDidChange()
     }
 
-    @objc fileprivate func pickCaptionFontFace() {
+    @objc func pickCaptionFontFace() {
         let vc = UIFontPickerViewController()
         vc.delegate = self
         presentAuxiliary(vc)
     }
 
-    @objc fileprivate func setBgTransparent() {
+    @objc func setBgTransparent() {
         guard let box = activeBox() else { return }
         box.backgroundStyle = .transparent
         markupStyleDidChange()
     }
 
-    @objc fileprivate func setBgSolid() {
+    @objc func setBgSolid() {
         guard let box = activeBox() else { return }
         box.backgroundStyle = .solid
+        if box.fillOpacity <= 0.01 { box.fillOpacity = 0.5 }
         markupStyleDidChange()
     }
 
-    @objc fileprivate func setBgGradient() {
+    @objc func setBgGradient() {
         guard let box = activeBox() else { return }
         box.backgroundStyle = .gradient
         box.fillOpacity = 1.0
@@ -2342,13 +1978,13 @@ final class MarkupViewController: UIViewController, UIColorPickerViewControllerD
         markupStyleDidChange()
     }
 
-    @objc fileprivate func setBgGlass() {
+    @objc func setBgGlass() {
         guard let box = activeBox() else { return }
         box.backgroundStyle = .glass
         markupStyleDidChange()
     }
 
-    @objc fileprivate func bgOpacityChanged(_ slider: UISlider) {
+    @objc func bgOpacityChanged(_ slider: UISlider) {
         guard let box = activeBox() else { return }
         box.fillOpacity = CGFloat(slider.value)
         box.applyBackgroundStyle()
@@ -2363,46 +1999,45 @@ final class MarkupViewController: UIViewController, UIColorPickerViewControllerD
         box.elementStyle.fontDescriptor = desc
         viewController.dismiss(animated: true)
         markupStyleDidChange()
+        canvaTextToolbar.refreshFor(box)
+        reloadPresentedTextGroupSheet()
     }
 
     func fontPickerViewControllerDidCancel(_ viewController: UIFontPickerViewController) {
         viewController.dismiss(animated: true)
     }
 
-    @objc fileprivate func toggleBold() {
+    @objc func toggleBold() {
         activeBox()?.elementStyle.isBold.toggle()
         markupStyleDidChange()
     }
 
-    @objc fileprivate func toggleItalic() {
+    @objc func toggleItalic() {
         activeBox()?.elementStyle.isItalic.toggle()
         markupStyleDidChange()
     }
 
-    @objc fileprivate func alignTextLeft() {
+    @objc func alignTextLeft() {
         activeBox()?.elementStyle.alignment = .left
         markupStyleDidChange()
-        closeTextSubsheet()
     }
 
-    @objc fileprivate func alignTextCenter() {
+    @objc func alignTextCenter() {
         activeBox()?.elementStyle.alignment = .center
         markupStyleDidChange()
-        closeTextSubsheet()
     }
 
-    @objc fileprivate func alignTextRight() {
+    @objc func alignTextRight() {
         activeBox()?.elementStyle.alignment = .right
         markupStyleDidChange()
-        closeTextSubsheet()
     }
 
-    @objc fileprivate func toggleMarkupUnderline() {
+    @objc func toggleMarkupUnderline() {
         activeBox()?.elementStyle.isUnderline.toggle()
         markupStyleDidChange()
     }
 
-    @objc fileprivate func toggleMarkupStrikethrough() {
+    @objc func toggleMarkupStrikethrough() {
         activeBox()?.elementStyle.isStrikethrough.toggle()
         markupStyleDidChange()
     }
@@ -2443,13 +2078,18 @@ final class MarkupViewController: UIViewController, UIColorPickerViewControllerD
             box.applyBackgroundStyle()
         }
         markupStyleDidChange()
-        if isTextSubsheetOpen {
-            let reopen = colorPickTarget
-            closeTextSubsheet()
-            switch reopen {
-            case .text, .textGradientEnd, .textOutline: openTextColorSubsheet()
-            case .boxPrimary, .boxSecondary: openBoxBackgroundSubsheet()
-            }
+        canvaTextToolbar.refreshFor(box)
+        refreshMoreMenu()
+        reloadPresentedTextGroupSheet()
+    }
+
+    private func reloadPresentedTextGroupSheet() {
+        let presented = presentedViewController ?? navigationController?.presentedViewController
+        if let nav = presented as? UINavigationController,
+           let sheet = nav.topViewController as? MarkupTextGroupSheetController {
+            sheet.reloadFromHost()
+        } else if let sheet = presented as? MarkupTextGroupSheetController {
+            sheet.reloadFromHost()
         }
     }
 

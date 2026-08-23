@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 struct QueueView: View {
     @EnvironmentObject private var session: CaptureSessionStore
     @EnvironmentObject private var loadingState: LoadingStateManager
+    @StateObject private var exportProgress = ExportProgressController()
     @State private var sharePayload: SharePayload?
     @State private var previewIndex: Int?
     @State private var replacingProduct: CapturedProduct?
@@ -17,6 +18,7 @@ struct QueueView: View {
     @State private var syncLookSource: CapturedProduct?
     @State private var renamingProduct: CapturedProduct?
     @State private var renameText = ""
+    @State private var metadataEditingProductID: UUID?
     @State private var isSelectionMode = false
     @State private var selectedProductIDs: Set<UUID> = []
     @State private var showBulkDeleteConfirm = false
@@ -29,6 +31,7 @@ struct QueueView: View {
     @State private var groupByUPC = false
     /// When non-nil, full-width export sheet offers format choices for these products.
     @State private var shareDialogProducts: [CapturedProduct]?
+    @State private var exportSheetConfiguration = ExportConfiguration.productionDefault
     @State private var pendingCSVFormatAsk: ShareCSVFormatAsk?
     @State private var postShareRemovalCandidates: [UUID] = []
     @State private var showPostShareRemoveConfirm = false
@@ -112,6 +115,11 @@ struct QueueView: View {
                 .environmentObject(session)
             }
         }
+        .fullScreenCover(isPresented: $exportProgress.isPresented) {
+            ExportProgressView(controller: exportProgress) {
+                exportProgress.requestCancel()
+            }
+        }
         .sheet(item: $sharePayload, onDismiss: {
             clearExportUIState()
             // Dismiss without ActivityView completion (e.g. swipe-away) preserves selection.
@@ -135,6 +143,8 @@ struct QueueView: View {
                     }
                 }
             }
+            .onAppear { exportProgress.notifyShareSheetPresented() }
+            .presentationBackgroundInteraction(.disabled)
         }
         .alert("Remove shared images from the queue?", isPresented: $showPostShareRemoveConfirm) {
             Button("Keep in queue", role: .cancel) { postShareRemovalCandidates = [] }
@@ -221,42 +231,54 @@ struct QueueView: View {
         .sheet(isPresented: $showGroupedCoverNamePrompt) {
             groupedCoverNameEntrySheet
         }
+        .sheet(isPresented: Binding(
+            get: { metadataEditingProductID != nil },
+            set: { if !$0 { metadataEditingProductID = nil } }
+        )) {
+            if let id = metadataEditingProductID {
+                ProductMetadataEditorView(productID: id)
+                    .environmentObject(session)
+            }
+        }
         .sheet(isPresented: shareDialogPresented) {
-            ExportShareOptionsSheet(
-                title: shareDialogTitle,
-                message: shareDialogMessage,
-                isSingleImage: (shareDialogProducts?.count ?? 0) <= 1,
-                onZip: {
-                    if let p = shareDialogProducts { shareZip(products: p, includeCSV: true) }
-                    shareDialogProducts = nil
-                },
-                onJPG: {
-                    if let p = shareDialogProducts { pendingCSVFormatAsk = .jpg(p) }
-                    shareDialogProducts = nil
-                },
-                onPNG: {
-                    if let p = shareDialogProducts { pendingCSVFormatAsk = .png(p) }
-                    shareDialogProducts = nil
-                },
-                onCSV: {
-                    if let p = shareDialogProducts { shareCSVOnly(products: p) }
-                    shareDialogProducts = nil
-                },
-                onCancel: {
-                    shareDialogProducts = nil
-                    exitSelectionAfterSuccessfulExport = false
-                }
-            )
+            if let products = shareDialogProducts {
+                ExportConfigurationSheet(
+                    title: shareDialogTitle,
+                    products: products,
+                    isSingleImage: products.count <= 1,
+                    configuration: $exportSheetConfiguration,
+                    onZip: {
+                        shareZip(products: products, configuration: exportSheetConfiguration)
+                        shareDialogProducts = nil
+                    },
+                    onJPG: {
+                        pendingCSVFormatAsk = .jpg(products, exportSheetConfiguration)
+                        shareDialogProducts = nil
+                    },
+                    onPNG: {
+                        pendingCSVFormatAsk = .png(products, exportSheetConfiguration)
+                        shareDialogProducts = nil
+                    },
+                    onCSV: {
+                        shareCSVOnly(products: products, configuration: exportSheetConfiguration)
+                        shareDialogProducts = nil
+                    },
+                    onCancel: {
+                        shareDialogProducts = nil
+                        exitSelectionAfterSuccessfulExport = false
+                    }
+                )
+            }
         }
         .alert("Include CSV manifest?", isPresented: pendingCSVAskPresented) {
             Button("Images + CSV") {
                 guard let ask = pendingCSVFormatAsk else { return }
-                share(products: ask.products, includeCSV: true, format: ask.format)
+                share(products: ask.products, includeCSV: true, format: ask.format, configuration: ask.configuration)
                 pendingCSVFormatAsk = nil
             }
             Button("Images only") {
                 guard let ask = pendingCSVFormatAsk else { return }
-                share(products: ask.products, includeCSV: false, format: ask.format)
+                share(products: ask.products, includeCSV: false, format: ask.format, configuration: ask.configuration)
                 pendingCSVFormatAsk = nil
             }
             Button("Cancel", role: .cancel) {
@@ -335,6 +357,12 @@ struct QueueView: View {
             }
             .environmentObject(session)
         }
+        .overlay {
+            if exportProgress.showShareHandoffOverlay {
+                ExportShareHandoffOverlay(controller: exportProgress)
+                    .transition(.opacity)
+            }
+        }
     }
 
     private var queueMainColumn: some View {
@@ -400,10 +428,11 @@ struct QueueView: View {
                 bulkActionBar
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-
-            exportButtons
         } footer: {
-            EmptyView()
+            exportButtons
+                .padding(.horizontal, DS.Space.screenHorizontal)
+                .padding(.top, DS.Space.tight)
+                .safeAreaPadding(.bottom, 10)
         }
         .animation(PSDesignMotion.springSoft, value: isSelectionMode)
         .animation(PSDesignMotion.springSoft, value: groupedCoverSelectionEnabled)
@@ -459,11 +488,28 @@ struct QueueView: View {
     }
 
     private func openShareDialog(for products: [CapturedProduct]) {
+        exportSheetConfiguration = session.exportDefaults
         guard !products.isEmpty else { return }
+        #if DEBUG
+        let t0 = InteractionTapTiming.begin("Queue.Export")
+        #endif
         InteractionHaptics.tap(vibrate: session.vibrateEnabled)
         exitSelectionAfterSuccessfulExport = isSelectionMode && !selectedProductIDs.isEmpty
             && products.allSatisfy { selectedProductIDs.contains($0.id) }
         shareDialogProducts = products
+        #if DEBUG
+        InteractionTapTiming.end(t0, note: "export sheet state set")
+        #endif
+    }
+
+    private func openPreview(at index: Int) {
+        #if DEBUG
+        let t0 = InteractionTapTiming.begin("Queue→Preview")
+        #endif
+        previewIndex = index
+        #if DEBUG
+        InteractionTapTiming.end(t0, note: "presentation state set")
+        #endif
     }
 
     private var queueHeaderTitle: String {
@@ -720,53 +766,52 @@ struct QueueView: View {
 
     private var groupedCoverNameEntrySheet: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: DS.Space.section) {
-                    VStack(alignment: .leading, spacing: DS.Space.stack) {
-                        Text("Cover name")
-                            .font(DS.TypeScale.caption.weight(.semibold))
-                            .foregroundStyle(DS.ColorToken.secondaryLabel)
+            VStack(alignment: .leading, spacing: DS.Space.section) {
+                VStack(alignment: .leading, spacing: DS.Space.tight) {
+                    Text("Cover name")
+                        .font(DS.TypeScale.caption.weight(.semibold))
+                        .foregroundStyle(DS.ColorToken.secondaryLabel)
 
-                        TextField("Custom cover name", text: $groupedCoverNameText)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .dsSemanticTextField()
-                            .foregroundStyle(DS.ColorToken.label)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 11)
-                            .background(
-                                DS.ColorToken.backgroundTertiary,
-                                in: RoundedRectangle(cornerRadius: DS.Radius.chip, style: .continuous)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: DS.Radius.chip, style: .continuous)
-                                    .stroke(DS.ColorToken.separator, lineWidth: 1)
-                            )
+                    TextField("Custom cover name", text: $groupedCoverNameText)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .dsSemanticTextField()
+                        .foregroundStyle(DS.ColorToken.label)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 11)
+                        .frame(minHeight: 44)
+                        .background(
+                            DS.ColorToken.backgroundTertiary,
+                            in: RoundedRectangle(cornerRadius: DS.Radius.chip, style: .continuous)
+                        )
 
-                        Text("Used in the queue and exported filenames.")
-                            .font(DS.TypeScale.caption)
-                            .foregroundStyle(DS.ColorToken.secondaryLabel)
-                    }
-
-                    Button {
-                        groupedCoverNameText = FileNameRules.generatedGroupedCoverName()
-                        proceedToGroupedCoverEditor()
-                    } label: {
-                        Label("Use auto name (PS_CoverPhoto…)", systemImage: "wand.and.stars")
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .buttonStyle(SecondaryButtonStyle())
-
-                    if groupedCoverNamePromptError {
-                        Text("Enter a custom name or use the auto name option.")
-                            .font(DS.TypeScale.caption)
-                            .foregroundStyle(DS.ColorToken.error)
-                    }
+                    Text("Used in the queue and exported filenames.")
+                        .font(DS.TypeScale.micro)
+                        .foregroundStyle(DS.ColorToken.tertiaryLabel)
                 }
-                .padding(DS.Space.screenHorizontal)
-                .padding(.vertical, DS.Space.screenVertical)
+
+                Button {
+                    groupedCoverNameText = FileNameRules.generatedGroupedCoverName()
+                    proceedToGroupedCoverEditor()
+                } label: {
+                    Label("Use auto name (PS_CoverPhoto…)", systemImage: "wand.and.stars")
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                .accessibilityLabel("Use auto name")
+
+                if groupedCoverNamePromptError {
+                    Text("Enter a custom name or use the auto name option.")
+                        .font(DS.TypeScale.caption)
+                        .foregroundStyle(DS.ColorToken.error)
+                }
+
+                Spacer(minLength: 0)
             }
-            .background(DS.ColorToken.background)
+            .padding(.horizontal, DS.Space.screenHorizontal)
+            .padding(.top, DS.Space.stack)
+            .padding(.bottom, DS.Space.section)
+            .background(DS.ColorToken.groupedBackground)
             .navigationTitle("Name grouped cover")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -776,7 +821,6 @@ struct QueueView: View {
                         groupedCoverNamePromptError = false
                         showGroupedCoverNamePrompt = false
                     }
-                    .foregroundStyle(DS.ColorToken.accent)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Continue") {
@@ -789,12 +833,13 @@ struct QueueView: View {
                         groupedCoverNamePromptError = false
                         proceedToGroupedCoverEditor()
                     }
-                    .foregroundStyle(DS.ColorToken.accent)
+                    .fontWeight(.semibold)
                 }
             }
         }
-        .presentationDetents([.medium])
-        .presentationBackground(DS.ColorToken.background)
+        .presentationDetents([.height(280), .medium])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(DS.ColorToken.groupedBackground)
     }
 
     private func enterSelectionMode(selecting product: CapturedProduct) {
@@ -858,12 +903,16 @@ struct QueueView: View {
                     }
                 }
 
-                Text(queueSubtitle(for: product))
+                Text(queueDateLine(for: product))
                     .font(DS.TypeScale.caption)
                     .foregroundStyle(DS.ColorToken.secondaryLabel)
                     .lineLimit(1)
+
+                Text(queueExportMetadataLine(for: product))
+                    .font(DS.TypeScale.micro)
+                    .foregroundStyle(DS.ColorToken.tertiaryLabel)
+                    .lineLimit(1)
                     .truncationMode(.tail)
-                    .multilineTextAlignment(.leading)
             }
             Spacer(minLength: 0)
             DSDropdownActionMenu(
@@ -894,6 +943,7 @@ struct QueueView: View {
             .header("OPEN / EDIT"),
             .action("preview", "Preview"),
             .action("rename", "Edit Name"),
+            .action("metadata", "Edit Metadata", systemImage: "square.and.pencil"),
             .action("replace", "Replace"),
             .header("QUICK PROCESSING"),
             .action("standard-clean", "Standard Clean"),
@@ -918,9 +968,11 @@ struct QueueView: View {
     private func handleQueueRowAction(_ item: DSDropdownActionItem, product: CapturedProduct) {
         switch item.id {
         case "preview":
-            previewIndex = indexOf(product)
+            openPreview(at: indexOf(product))
         case "rename":
             startRename(product)
+        case "metadata":
+            metadataEditingProductID = product.id
         case "share":
             openShareDialog(for: [product])
         case "defringe":
@@ -938,9 +990,12 @@ struct QueueView: View {
         }
     }
 
-    private func queueSubtitle(for product: CapturedProduct) -> String {
-        let captured = product.capturedAt.formatted(date: .abbreviated, time: .shortened)
-        return "\(captured) · \(product.canvasWidth)×\(product.canvasHeight)"
+    private func queueDateLine(for product: CapturedProduct) -> String {
+        product.capturedAt.formatted(date: .abbreviated, time: .shortened)
+    }
+
+    private func queueExportMetadataLine(for product: CapturedProduct) -> String {
+        session.exportDefaults.effectiveMetadata(for: product).queueMetadataLine
     }
 
 
@@ -956,7 +1011,7 @@ struct QueueView: View {
                         if isSelectionMode {
                             toggleSelection(product)
                         } else {
-                            previewIndex = indexOf(product)
+                            openPreview(at: indexOf(product))
                         }
                     })
             )
@@ -973,7 +1028,7 @@ struct QueueView: View {
             .modifier(QueueLeadingSwipeActions(
                 enabled: !isSelectionMode,
                 onShare: { openShareDialog(for: [product]) },
-                onView: { previewIndex = indexOf(product) }
+                onView: { openPreview(at: indexOf(product)) }
             ))
     }
 
@@ -1018,7 +1073,9 @@ struct QueueView: View {
 
     @ViewBuilder
     private var exportButtons: some View {
-        let isExporting = loadingState.isAnyRunning(prefix: "export-")
+        let isExporting = exportProgress.isPresented
+            || exportProgress.showShareHandoffOverlay
+            || loadingState.isAnyRunning(prefix: "export-")
         HStack(spacing: DS.Space.stack) {
             if isSelectionMode {
                 Button {
@@ -1056,9 +1113,9 @@ struct QueueView: View {
                         }
                         Text(isExporting ? "Exporting…" : primaryExportButtonTitle)
                     }
-                    .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(PrimaryButtonStyle())
+                .frame(maxWidth: .infinity)
                 .disabled(session.products.isEmpty || isExporting)
                 .opacity(session.products.isEmpty || isExporting ? DS.Motion.disabledOpacity : 1)
                 .layoutPriority(1)
@@ -1066,7 +1123,7 @@ struct QueueView: View {
                 Button("Clear") { showClearConfirm = true }
                     .buttonStyle(DangerButtonStyle())
                     .disabled(session.products.isEmpty || isExporting)
-                    .frame(maxWidth: 118)
+                    .frame(width: 118)
             }
         }
         .frame(minHeight: 47)
@@ -1080,37 +1137,156 @@ struct QueueView: View {
         return "Export Queue (\(n))"
     }
 
-    private func share(products: [CapturedProduct], includeCSV: Bool, format: ExportImageFormat) {
+    private func share(
+        products: [CapturedProduct],
+        includeCSV: Bool,
+        format: ExportImageFormat,
+        configuration: ExportConfiguration
+    ) {
         let ids = products.map(\.id)
         let namingMode = session.imageNamingMode
-        let quality = session.compressBeforeShare ? session.jpegQuality : 1.0
-        let marketplace = MarketplaceExportProfileID.from(exportChannel: session.exportChannelProfile)
         let metadataSnapshot = session.metadataManager.exportSnapshot()
         let brandName = session.brandMarkText
-        loadingState.runAction(key: "export-share", message: "Exporting…", global: true, vibrate: session.vibrateEnabled) {
-            let urls = await Task.detached(priority: .userInitiated) {
-                ExportManager.exportURLs(
-                    for: products,
-                    namingMode: namingMode,
-                    includeCSV: includeCSV,
-                    quality: quality,
-                    format: format,
-                    marketplaceProfile: marketplace,
-                    brandName: brandName,
-                    metadataSnapshot: metadataSnapshot
-                )
+        let renderOptions = ExportManager.exportRenderOptions(from: session)
+
+        runBatchExport(
+            products: products,
+            configuration: configuration,
+            job: .images(format: format, includeCSV: includeCSV)
+        ) { bridge, cancellation in
+            await ExportManager.exportURLs(
+                for: products,
+                renderOptions: renderOptions,
+                namingMode: namingMode,
+                includeCSV: includeCSV,
+                configuration: configuration,
+                format: format,
+                brandName: brandName,
+                metadataSnapshot: metadataSnapshot,
+                progress: bridge,
+                cancellation: cancellation
+            )
+        } onSuccess: { result in
+            session.metadataManager.recordExport(
+                productIDs: ids,
+                format: format.fileExtension.uppercased(),
+                marketplace: configuration.resolutionPreset.displayName
+            )
+            sharePayload = SharePayload(items: result.urls, productIDsForRemovalPrompt: ids)
+        }
+    }
+
+    private func shareZip(products: [CapturedProduct], configuration: ExportConfiguration) {
+        let ids = products.map(\.id)
+        let namingMode = session.imageNamingMode
+        let metadataSnapshot = session.metadataManager.exportSnapshot()
+        let renderOptions = ExportManager.exportRenderOptions(from: session)
+        let context = ExportPackageContext(
+            projectName: session.activeCatalogSessionName,
+            exportConfiguration: configuration,
+            brandName: session.brandMarkText,
+            namingMode: namingMode,
+            metadataSnapshot: metadataSnapshot
+        )
+
+        runBatchExport(
+            products: products,
+            configuration: configuration,
+            job: .zipPackage
+        ) { bridge, cancellation in
+            await ExportManager.zipExportURL(
+                for: products,
+                context: context,
+                renderOptions: renderOptions,
+                progress: bridge,
+                cancellation: cancellation
+            )
+        } onSuccess: { result in
+            guard let url = result.urls.first else { return }
+            session.metadataManager.recordExport(
+                productIDs: ids,
+                format: "ZIP",
+                marketplace: configuration.resolutionPreset.displayName,
+                packageFilename: url.lastPathComponent
+            )
+            sharePayload = SharePayload(items: [url], productIDsForRemovalPrompt: ids)
+        }
+    }
+
+    private func shareCSVOnly(products: [CapturedProduct], configuration: ExportConfiguration) {
+        let ids = products.map(\.id)
+        let namingMode = session.imageNamingMode
+        let metadataSnapshot = session.metadataManager.exportSnapshot()
+        let brandName = session.brandMarkText
+
+        runBatchExport(
+            products: products,
+            configuration: configuration,
+            job: .csvOnly
+        ) { bridge, cancellation in
+            if cancellation.isCancelled {
+                return ExportManager.ExportBatchResult(urls: [], totalEncodedBytes: 0, imageCount: 0, wasCancelled: true)
+            }
+            await bridge.beginPackaging("Creating CSV…")
+            let csv = ExportManager.csvURL(
+                for: products,
+                namingMode: namingMode,
+                configuration: configuration,
+                brandName: brandName,
+                metadataSnapshot: metadataSnapshot
+            )
+            guard let csv else {
+                return ExportManager.ExportBatchResult(urls: [], totalEncodedBytes: 0, imageCount: 0)
+            }
+            let bytes = (try? Data(contentsOf: csv).count) ?? 0
+            await bridge.addPackagedBytes(bytes)
+            return ExportManager.ExportBatchResult(urls: [csv], totalEncodedBytes: bytes, imageCount: 0)
+        } onSuccess: { result in
+            guard let csv = result.urls.first else { return }
+            session.metadataManager.recordExport(
+                productIDs: ids,
+                format: "CSV",
+                marketplace: configuration.resolutionPreset.displayName,
+                packageFilename: CSVExporter.legacyManifestFilename
+            )
+            sharePayload = SharePayload(items: [csv], productIDsForRemovalPrompt: ids)
+        }
+    }
+
+    private func runBatchExport(
+        products: [CapturedProduct],
+        configuration: ExportConfiguration,
+        job: ExportJobKind,
+        perform: @escaping @Sendable (ExportBatchProgressBridge, ExportCancellationSource) async -> ExportManager.ExportBatchResult,
+        onSuccess: @escaping (ExportManager.ExportBatchResult) -> Void
+    ) {
+        exportProgress.begin(products: products, configuration: configuration, job: job)
+        let bridge = exportProgress.makeProgressBridge()
+        let cancellation = exportProgress.cancellation
+
+        Task {
+            await Task.yield()
+
+            let result = await Task.detached(priority: .userInitiated) {
+                await perform(bridge, cancellation)
             }.value
-            guard !urls.isEmpty else {
-                await MainActor.run { exitSelectionAfterSuccessfulExport = false }
+
+            if result.wasCancelled {
+                ExportManager.cleanupExportFolder()
+                exportProgress.finishCancelled()
+                exitSelectionAfterSuccessfulExport = false
                 return
             }
-            await MainActor.run {
-                session.metadataManager.recordExport(
-                    productIDs: ids,
-                    format: format.fileExtension.uppercased(),
-                    marketplace: marketplace.displayName
-                )
-                sharePayload = SharePayload(items: urls, productIDsForRemovalPrompt: ids)
+
+            guard !result.urls.isEmpty else {
+                exportProgress.isPresented = false
+                exitSelectionAfterSuccessfulExport = false
+                loadingState.showToast("Nothing was exported.", isError: true)
+                return
+            }
+
+            exportProgress.finishSuccess(result: result, configuration: configuration) {
+                onSuccess(result)
             }
         }
     }
@@ -1118,14 +1294,20 @@ struct QueueView: View {
     private func shareAllFormats(products: [CapturedProduct]) {
         let ids = products.map(\.id)
         let namingMode = session.imageNamingMode
-        let quality = session.compressBeforeShare ? session.jpegQuality : 1.0
+        let configuration = session.exportDefaults
+        let renderOptions = ExportManager.exportRenderOptions(from: session)
+        let metadataSnapshot = session.metadataManager.exportSnapshot()
+        let brandName = session.brandMarkText
         loadingState.runAction(key: "export-all-formats", message: "Exporting…", global: true, vibrate: session.vibrateEnabled) {
             let urls = await Task.detached(priority: .userInitiated) {
-                ExportManager.exportAllFormatsURLs(
+                await ExportManager.exportAllFormatsURLs(
                     for: products,
+                    renderOptions: renderOptions,
                     namingMode: namingMode,
                     includeCSV: true,
-                    quality: quality
+                    configuration: configuration,
+                    brandName: brandName,
+                    metadataSnapshot: metadataSnapshot
                 )
             }.value
             guard !urls.isEmpty else {
@@ -1134,73 +1316,6 @@ struct QueueView: View {
             }
             await MainActor.run {
                 sharePayload = SharePayload(items: urls, productIDsForRemovalPrompt: ids)
-            }
-        }
-    }
-
-    private func shareCSVOnly(products: [CapturedProduct]) {
-        let ids = products.map(\.id)
-        let namingMode = session.imageNamingMode
-        let marketplace = MarketplaceExportProfileID.from(exportChannel: session.exportChannelProfile)
-        let metadataSnapshot = session.metadataManager.exportSnapshot()
-        let brandName = session.brandMarkText
-        loadingState.runAction(key: "export-csv", message: "Exporting…", global: true, vibrate: session.vibrateEnabled) {
-            let csv = await Task.detached(priority: .userInitiated) {
-                ExportManager.csvURL(
-                    for: products,
-                    namingMode: namingMode,
-                    marketplaceProfile: marketplace,
-                    brandName: brandName,
-                    metadataSnapshot: metadataSnapshot
-                )
-            }.value
-            guard let csv else {
-                await MainActor.run { exitSelectionAfterSuccessfulExport = false }
-                return
-            }
-            await MainActor.run {
-                session.metadataManager.recordExport(
-                    productIDs: ids,
-                    format: "CSV",
-                    marketplace: marketplace.displayName,
-                    packageFilename: CSVExporter.legacyManifestFilename
-                )
-                sharePayload = SharePayload(items: [csv], productIDsForRemovalPrompt: ids)
-            }
-        }
-    }
-
-    private func shareZip(products: [CapturedProduct], includeCSV: Bool) {
-        _ = includeCSV // Package always includes products.csv + manifest.json.
-        let ids = products.map(\.id)
-        let q = session.compressBeforeShare ? session.jpegQuality : 1.0
-        let namingMode = session.imageNamingMode
-        let marketplace = MarketplaceExportProfileID.from(exportChannel: session.exportChannelProfile)
-        let metadataSnapshot = session.metadataManager.exportSnapshot()
-        let context = ExportPackageContext(
-            projectName: session.activeCatalogSessionName,
-            marketplaceProfile: marketplace,
-            brandName: session.brandMarkText,
-            namingMode: namingMode,
-            jpegQuality: q,
-            metadataSnapshot: metadataSnapshot
-        )
-        loadingState.runAction(key: "export-zip", message: "Building ZIP…", global: true, vibrate: session.vibrateEnabled) {
-            let url = await Task.detached(priority: .userInitiated) {
-                ExportManager.zipExportURL(for: products, context: context)
-            }.value
-            guard let url else {
-                await MainActor.run { exitSelectionAfterSuccessfulExport = false }
-                return
-            }
-            await MainActor.run {
-                session.metadataManager.recordExport(
-                    productIDs: ids,
-                    format: "ZIP",
-                    marketplace: marketplace.displayName,
-                    packageFilename: url.lastPathComponent
-                )
-                sharePayload = SharePayload(items: [url], productIDsForRemovalPrompt: ids)
             }
         }
     }
@@ -1227,15 +1342,22 @@ struct QueueView: View {
             await MainActor.run { session.beginSessionPersistenceBatch() }
             _ = await session.streamImportCatalogImages(
                 total: urls.count,
-                progressMessage: "Importing from Files…"
-            ) { index in
-                guard index >= 0, index < urls.count else { return nil }
-                let url = urls[index]
-                let allowed = url.startAccessingSecurityScopedResource()
-                defer { if allowed { url.stopAccessingSecurityScopedResource() } }
-                guard let data = try? Data(contentsOf: url) else { return nil }
-                return autoreleasepool { ImageImportDecoder.uiImage(from: data) ?? UIImage(data: data) }
-            }
+                progressMessage: "Importing from Files…",
+                loadPayloadAt: { index in
+                    guard index >= 0, index < urls.count else { return nil }
+                    let url = urls[index]
+                    let allowed = url.startAccessingSecurityScopedResource()
+                    defer { if allowed { url.stopAccessingSecurityScopedResource() } }
+                    guard let data = try? Data(contentsOf: url) else { return nil }
+                    return autoreleasepool {
+                        guard let image = ImageImportDecoder.uiImage(from: data) ?? UIImage(data: data) else { return nil }
+                        return ImageAssetPipeline.CatalogImportPayload(
+                            processingImage: image,
+                            sourceMasterData: data
+                        )
+                    }
+                }
+            )
             await MainActor.run {
                 session.endSessionPersistenceBatch()
                 finishImportProgress()
@@ -1256,12 +1378,19 @@ struct QueueView: View {
             await MainActor.run { session.beginSessionPersistenceBatch() }
             _ = await session.streamImportCatalogImages(
                 total: items.count,
-                progressMessage: "Importing from Photos…"
-            ) { index in
-                guard index >= 0, index < items.count else { return nil }
-                guard let data = try? await items[index].loadTransferable(type: Data.self) else { return nil }
-                return autoreleasepool { ImageImportDecoder.uiImage(from: data) ?? UIImage(data: data) }
-            }
+                progressMessage: "Importing from Photos…",
+                loadPayloadAt: { index in
+                    guard index >= 0, index < items.count else { return nil }
+                    guard let data = try? await items[index].loadTransferable(type: Data.self) else { return nil }
+                    return autoreleasepool {
+                        guard let image = ImageImportDecoder.uiImage(from: data) ?? UIImage(data: data) else { return nil }
+                        return ImageAssetPipeline.CatalogImportPayload(
+                            processingImage: image,
+                            sourceMasterData: data
+                        )
+                    }
+                }
+            )
             await MainActor.run {
                 session.endSessionPersistenceBatch()
                 selectedPhotoItems = []
@@ -1376,12 +1505,18 @@ struct QueueView: View {
 }
 
 private enum ShareCSVFormatAsk {
-    case jpg([CapturedProduct])
-    case png([CapturedProduct])
+    case jpg([CapturedProduct], ExportConfiguration)
+    case png([CapturedProduct], ExportConfiguration)
 
     var products: [CapturedProduct] {
         switch self {
-        case .jpg(let p), .png(let p): return p
+        case .jpg(let p, _), .png(let p, _): return p
+        }
+    }
+
+    var configuration: ExportConfiguration {
+        switch self {
+        case .jpg(_, let c), .png(_, let c): return c
         }
     }
 
@@ -1394,13 +1529,20 @@ private enum ShareCSVFormatAsk {
 }
 
 enum PreviewShareCSVAsk: Equatable {
-    case jpg
-    case png
+    case jpg(ExportConfiguration)
+    case png(ExportConfiguration)
 
     var format: ExportImageFormat {
         switch self {
         case .jpg: return .jpg
         case .png: return .png
+        }
+    }
+
+    var configuration: ExportConfiguration {
+        switch self {
+        case .jpg(let configuration), .png(let configuration):
+            return configuration
         }
     }
 }

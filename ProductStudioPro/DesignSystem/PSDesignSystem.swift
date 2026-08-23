@@ -33,7 +33,7 @@ struct PSDesignSystemPreviewGallery: View {
                 HStack(spacing: PSDesignSpacing.sm) {
                     FilterChip(title: "Front", systemImage: "viewfinder", isSelected: true) {}
                     FilterChip(title: "Back", isSelected: false) {}
-                    CategoryChip(title: "Amazon", isSelected: true)
+                    CategoryChip(title: "Catalog", isSelected: true)
                 }
 
                 HStack(spacing: PSDesignSpacing.sm) {

@@ -173,15 +173,22 @@ enum HomeImportSupport {
             await MainActor.run { session.beginSessionPersistenceBatch() }
             let imported = await session.streamImportCatalogImages(
                 total: urls.count,
-                progressMessage: "Importing from Files…"
-            ) { index in
-                guard index >= 0, index < urls.count else { return nil }
-                let url = urls[index]
-                let allowed = url.startAccessingSecurityScopedResource()
-                defer { if allowed { url.stopAccessingSecurityScopedResource() } }
-                guard let data = try? Data(contentsOf: url) else { return nil }
-                return autoreleasepool { ImageImportDecoder.uiImage(from: data) ?? UIImage(data: data) }
-            }
+                progressMessage: "Importing from Files…",
+                loadPayloadAt: { index in
+                    guard index >= 0, index < urls.count else { return nil }
+                    let url = urls[index]
+                    let allowed = url.startAccessingSecurityScopedResource()
+                    defer { if allowed { url.stopAccessingSecurityScopedResource() } }
+                    guard let data = try? Data(contentsOf: url) else { return nil }
+                    return autoreleasepool {
+                        guard let image = ImageImportDecoder.uiImage(from: data) ?? UIImage(data: data) else { return nil }
+                        return ImageAssetPipeline.CatalogImportPayload(
+                            processingImage: image,
+                            sourceMasterData: data
+                        )
+                    }
+                }
+            )
             await MainActor.run {
                 session.endSessionPersistenceBatch()
                 if imported > 0 {
@@ -210,12 +217,19 @@ enum HomeImportSupport {
             await MainActor.run { session.beginSessionPersistenceBatch() }
             let imported = await session.streamImportCatalogImages(
                 total: items.count,
-                progressMessage: "Importing from Photos…"
-            ) { index in
-                guard index >= 0, index < items.count else { return nil }
-                guard let data = try? await items[index].loadTransferable(type: Data.self) else { return nil }
-                return autoreleasepool { ImageImportDecoder.uiImage(from: data) ?? UIImage(data: data) }
-            }
+                progressMessage: "Importing from Photos…",
+                loadPayloadAt: { index in
+                    guard index >= 0, index < items.count else { return nil }
+                    guard let data = try? await items[index].loadTransferable(type: Data.self) else { return nil }
+                    return autoreleasepool {
+                        guard let image = ImageImportDecoder.uiImage(from: data) ?? UIImage(data: data) else { return nil }
+                        return ImageAssetPipeline.CatalogImportPayload(
+                            processingImage: image,
+                            sourceMasterData: data
+                        )
+                    }
+                }
+            )
             await MainActor.run {
                 session.endSessionPersistenceBatch()
                 if imported > 0 {

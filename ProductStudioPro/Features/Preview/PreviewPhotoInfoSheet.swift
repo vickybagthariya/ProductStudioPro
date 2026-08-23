@@ -15,12 +15,23 @@ struct PreviewPhotoInfoSheet: View {
     /// When set (live draft), Canvas size row reflects the pending panel size instead of the last applied product size.
     var liveCanvasWidth: Int? = nil
     var liveCanvasHeight: Int? = nil
+    var productMetadata: ProductMetadata? = nil
+    var onEditMetadata: (() -> Void)? = nil
 
     @State private var copyToastMessage: String?
     @State private var copyToastDismissTask: Task<Void, Never>?
+    @State private var showTechnicalDetails = false
 
-    private var sections: [PreviewPhotoInfoSection] {
-        PreviewPhotoMetadataBuilder.sections(
+    private var catalogSection: PreviewPhotoInfoSection {
+        PreviewPhotoMetadataBuilder.catalogSection(
+            product: product,
+            namingMode: namingMode,
+            metadata: productMetadata
+        )
+    }
+
+    private var primarySections: [PreviewPhotoInfoSection] {
+        [catalogSection] + PreviewPhotoMetadataBuilder.primarySections(
             product: product,
             displayImage: displayImage,
             namingMode: namingMode,
@@ -33,13 +44,52 @@ struct PreviewPhotoInfoSheet: View {
         )
     }
 
+    private var technicalSections: [PreviewPhotoInfoSection] {
+        PreviewPhotoMetadataBuilder.technicalSections(
+            product: product,
+            displayImage: displayImage,
+            exportJPEGQuality: exportJPEGQuality
+        )
+    }
+
+    private var allSectionsForCopy: [PreviewPhotoInfoSection] {
+        primarySections + technicalSections
+    }
+
     var body: some View {
         NavigationStack {
             ZStack(alignment: .bottom) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: DS.Space.section) {
-                        ForEach(sections) { section in
+                        if let onEditMetadata {
+                            Button(action: onEditMetadata) {
+                                Label("Edit Metadata", systemImage: "square.and.pencil")
+                                    .font(DS.TypeScale.caption.weight(.semibold))
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 44)
+                            }
+                            .buttonStyle(GlassPreviewButtonStyle())
+                            .accessibilityLabel("Edit product metadata")
+                        }
+
+                        ForEach(primarySections) { section in
                             infoSection(section)
+                        }
+
+                        if !technicalSections.isEmpty {
+                            DisclosureGroup(isExpanded: $showTechnicalDetails) {
+                                VStack(alignment: .leading, spacing: DS.Space.section) {
+                                    ForEach(technicalSections) { section in
+                                        infoSection(section)
+                                    }
+                                }
+                                .padding(.top, DS.Space.stack)
+                            } label: {
+                                Text("Technical details")
+                                    .font(DS.TypeScale.caption.weight(.semibold))
+                                    .foregroundStyle(DS.ColorToken.secondaryLabel)
+                            }
+                            .tint(DS.ColorToken.accent)
                         }
                     }
                     .padding(.horizontal, DS.Space.screenHorizontal)
@@ -127,7 +177,7 @@ struct PreviewPhotoInfoSheet: View {
 
     private func copyAllSections() {
         copyToClipboard(
-            PreviewPhotoMetadataBuilder.clipboardText(sections: sections),
+            PreviewPhotoMetadataBuilder.clipboardText(sections: allSectionsForCopy),
             toastMessage: "All info copied"
         )
     }
@@ -194,7 +244,54 @@ enum PreviewPhotoMetadataBuilder {
         return f
     }()
 
-    static func sections(
+    /// Concise product catalog section for Preview Info.
+    static func catalogSection(
+        product: CapturedProduct,
+        namingMode: ImageNamingMode,
+        metadata: ProductMetadata?
+    ) -> PreviewPhotoInfoSection {
+        let name = nonEmpty(metadata?.productName)
+            ?? FileNameRules.baseName(for: product, namingMode: namingMode)
+        let barcode = nonEmpty(metadata?.barcode) ?? nonEmpty(product.upc) ?? "—"
+        let sku = nonEmpty(metadata?.sku) ?? "—"
+
+        var rows: [PreviewPhotoInfoRow] = [
+            .init(title: "Product Name", value: name.isEmpty ? "—" : name),
+            .init(title: "UPC / Barcode", value: barcode),
+            .init(title: "SKU", value: sku),
+        ]
+        if let brand = nonEmpty(metadata?.brand) {
+            rows.append(.init(title: "Brand", value: brand))
+        }
+        if let category = nonEmpty(metadata?.category) {
+            rows.append(.init(title: "Category", value: category))
+        }
+        if let description = nonEmpty(metadata?.description) {
+            rows.append(.init(title: "Description", value: description))
+        }
+        if let variant = nonEmpty(metadata?.variant) {
+            rows.append(.init(title: "Variant", value: variant))
+        }
+        if let color = nonEmpty(metadata?.color) {
+            rows.append(.init(title: "Color", value: color))
+        }
+        if let size = nonEmpty(metadata?.size) {
+            rows.append(.init(title: "Size", value: size))
+        }
+        if let material = nonEmpty(metadata?.material) {
+            rows.append(.init(title: "Material", value: material))
+        }
+        return PreviewPhotoInfoSection(title: "Product", rows: rows)
+    }
+
+    private static func nonEmpty(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    /// User-facing info shown by default.
+    static func primarySections(
         product: CapturedProduct,
         displayImage: UIImage,
         namingMode: ImageNamingMode,
@@ -207,18 +304,19 @@ enum PreviewPhotoMetadataBuilder {
     ) -> [PreviewPhotoInfoSection] {
         var result: [PreviewPhotoInfoSection] = []
 
-        result.append(
-            PreviewPhotoInfoSection(title: "Photo", rows: [
-                .init(title: "Filename", value: product.filename(for: namingMode)),
-                .init(title: "Queue position", value: "\(queueIndex + 1) of \(max(1, queueTotal))"),
-                .init(title: "Sequence", value: "#\(product.sequence)"),
-                .init(title: "Identifier", value: product.upc.isEmpty ? "—" : product.upc),
-                .init(title: "Angle", value: product.angle.rawValue),
-                .init(title: "Duplicate copy", value: product.duplicateCopyIndex > 1 ? "\(product.duplicateCopyIndex)" : "Primary"),
-                .init(title: "Captured", value: capturedFormatter.string(from: product.capturedAt)),
-                .init(title: "Photo ID", value: product.id.uuidString),
-            ])
-        )
+        var photoRows: [PreviewPhotoInfoRow] = [
+            .init(title: "Filename", value: product.filename(for: namingMode)),
+            .init(title: "Queue position", value: "\(queueIndex + 1) of \(max(1, queueTotal))"),
+            .init(title: "Angle", value: product.angle.rawValue),
+            .init(title: "Captured", value: capturedFormatter.string(from: product.capturedAt)),
+        ]
+        if product.duplicateCopyIndex > 1 {
+            photoRows.insert(
+                .init(title: "Duplicate copy", value: "\(product.duplicateCopyIndex)"),
+                at: 3
+            )
+        }
+        result.append(PreviewPhotoInfoSection(title: "Photo", rows: photoRows))
 
         if showsLivePreviewDraft {
             result.append(
@@ -229,7 +327,90 @@ enum PreviewPhotoMetadataBuilder {
             )
         }
 
-        result.append(imageSection(title: "Display image", image: displayImage, exportQuality: exportJPEGQuality))
+        result.append(
+            PreviewPhotoInfoSection(
+                title: "Image",
+                rows: primaryPixelRows(for: displayImage, exportQuality: exportJPEGQuality)
+            )
+        )
+
+        let fill = product.resolvedBackgroundFillSpec
+        let canvasW = liveCanvasWidth ?? product.canvasWidth
+        let canvasH = liveCanvasHeight ?? product.canvasHeight
+        let canvasLabel: String = {
+            if showsLivePreviewDraft,
+               let liveW = liveCanvasWidth,
+               let liveH = liveCanvasHeight,
+               liveW != product.canvasWidth || liveH != product.canvasHeight {
+                return "\(liveW) × \(liveH) px (live preview)"
+            }
+            return "\(canvasW) × \(canvasH) px"
+        }()
+
+        var layoutRows: [PreviewPhotoInfoRow] = [
+            .init(title: "Canvas size", value: canvasLabel),
+            .init(title: "Object fill", value: "\(Int(product.fillRatio * 100))%"),
+            .init(title: "Background", value: backgroundFillLabel(fill.fillKind)),
+        ]
+        if abs(product.rotationDegrees) > 0.5 {
+            layoutRows.append(.init(title: "Rotation", value: "\(Int(product.rotationDegrees))°"))
+        }
+        let flip = flipSummary(horizontal: product.flipHorizontal, vertical: product.flipVertical)
+        if flip != "None" {
+            layoutRows.append(.init(title: "Flip", value: flip))
+        }
+        if fill.fillKind == .gradient {
+            layoutRows.append(contentsOf: [
+                .init(title: "Gradient type", value: fill.gradientType.rawValue),
+                .init(title: "Color stops", value: "\(fill.gradientStops.count)"),
+            ])
+        } else if fill.fillKind == .image, let selection = fill.imageSelection {
+            let title = ImageBackgroundFolderCatalog.definition(id: selection.backgroundID)?.title ?? selection.backgroundID
+            layoutRows.append(.init(title: "Scene", value: title))
+        }
+        result.append(PreviewPhotoInfoSection(title: "Canvas & layout", rows: layoutRows))
+
+        var processingRows: [PreviewPhotoInfoRow] = [
+            .init(title: "AI Polish", value: product.polishEnabled ? "Enhanced" : "Off"),
+            .init(title: "Style", value: product.photoFilter == .none ? "Original" : product.photoFilter.rawValue),
+        ]
+        if product.photoFilter != .none {
+            processingRows.append(
+                .init(title: "Style intensity", value: "\(Int(product.photoFilterIntensity * 100))%")
+            )
+        }
+        if product.backgroundRemoved {
+            processingRows.append(.init(title: "Background removed", value: "Yes"))
+        }
+        if product.captureQualitySnapshot?.shouldReportQueueBlur == true {
+            processingRows.append(.init(title: "Capture sharpness", value: "May be blurry"))
+        }
+        result.append(PreviewPhotoInfoSection(title: "Processing", rows: processingRows))
+
+        return result
+    }
+
+    /// Engineering / file-level details — collapsed by default.
+    static func technicalSections(
+        product: CapturedProduct,
+        displayImage: UIImage,
+        exportJPEGQuality: Double
+    ) -> [PreviewPhotoInfoSection] {
+        var result: [PreviewPhotoInfoSection] = []
+
+        result.append(
+            PreviewPhotoInfoSection(title: "Identifiers", rows: [
+                .init(title: "Photo ID", value: product.id.uuidString),
+                .init(title: "Sequence", value: "#\(product.sequence)"),
+            ])
+        )
+
+        result.append(
+            PreviewPhotoInfoSection(
+                title: "Display details",
+                rows: technicalPixelRows(for: displayImage, exportQuality: exportJPEGQuality)
+            )
+        )
 
         if !imagesMatchPixels(displayImage, product.image) {
             result.append(imageSection(title: "Queue image", image: product.image, exportQuality: exportJPEGQuality))
@@ -251,81 +432,77 @@ enum PreviewPhotoMetadataBuilder {
             result.append(disk)
         }
 
-        let fill = product.resolvedBackgroundFillSpec
-        var processingRows: [PreviewPhotoInfoRow] = [
-            .init(title: "AI Polish", value: product.polishEnabled ? "Enhanced" : "Off"),
-            .init(title: "Background removed", value: product.backgroundRemoved ? "Yes" : "No"),
-            .init(title: "Style filter", value: product.photoFilter == .none ? "None" : product.photoFilter.rawValue),
-            .init(title: "Filter intensity", value: product.photoFilter == .none ? "—" : "\(Int(product.photoFilterIntensity * 100))%"),
-            .init(title: "Auto enhance", value: product.adjustAutoEnhance ? "On" : "Off"),
-        ]
         if product.upscaled {
-            processingRows.insert(
+            var rows: [PreviewPhotoInfoRow] = [
                 .init(title: "Legacy upscale", value: "Applied (descale from More menu)"),
-                at: 3
-            )
-        }
-        result.append(PreviewPhotoInfoSection(title: "Processing", rows: processingRows))
-
-        let canvasW = liveCanvasWidth ?? product.canvasWidth
-        let canvasH = liveCanvasHeight ?? product.canvasHeight
-        let canvasLabel: String = {
-            if showsLivePreviewDraft,
-               let liveW = liveCanvasWidth,
-               let liveH = liveCanvasHeight,
-               liveW != product.canvasWidth || liveH != product.canvasHeight {
-                return "\(liveW) × \(liveH) px (live preview)"
+            ]
+            if product.preUpscaleCanvasWidth != nil || product.preUpscaleEnhancementMode != nil {
+                rows.append(.init(title: "Before canvas", value: preUpscaleCanvas(product)))
+                rows.append(.init(title: "Before quality", value: preUpscaleQuality(product)))
             }
-            return "\(canvasW) × \(canvasH) px"
-        }()
-        result.append(
-            PreviewPhotoInfoSection(title: "Canvas & layout", rows: [
-                .init(title: "Canvas size", value: canvasLabel),
-                .init(title: "Object fill", value: "\(Int(product.fillRatio * 100))%"),
-                .init(title: "Rotation", value: "\(Int(product.rotationDegrees))°"),
-                .init(title: "Flip", value: flipSummary(horizontal: product.flipHorizontal, vertical: product.flipVertical)),
-                .init(title: "Background fill", value: backgroundFillLabel(fill.fillKind)),
-                .init(title: "Background style", value: product.backgroundStyle.rawValue),
-                .init(title: "Primary color", value: product.backgroundColor.hexString),
-                .init(title: "Secondary color", value: product.secondaryBackgroundColor.hexString),
-            ] + gradientDetailRows(fill: fill))
-        )
-
-        if product.upscaled,
-           product.preUpscaleCanvasWidth != nil || product.preUpscaleEnhancementMode != nil {
-            result.append(
-                PreviewPhotoInfoSection(title: "Before legacy upscale", rows: [
-                    .init(title: "Canvas", value: preUpscaleCanvas(product)),
-                    .init(title: "Quality", value: preUpscaleQuality(product)),
-                ])
-            )
+            result.append(PreviewPhotoInfoSection(title: "Legacy upscale", rows: rows))
         }
 
         return result
     }
 
-    private static func imageSection(title: String, image: UIImage, exportQuality: Double) -> PreviewPhotoInfoSection {
-        PreviewPhotoInfoSection(title: title, rows: pixelRows(for: image, exportQuality: exportQuality))
+    /// Back-compat for callers that still expect a flat section list.
+    static func sections(
+        product: CapturedProduct,
+        displayImage: UIImage,
+        namingMode: ImageNamingMode,
+        queueIndex: Int,
+        queueTotal: Int,
+        showsLivePreviewDraft: Bool,
+        exportJPEGQuality: Double,
+        liveCanvasWidth: Int? = nil,
+        liveCanvasHeight: Int? = nil
+    ) -> [PreviewPhotoInfoSection] {
+        primarySections(
+            product: product,
+            displayImage: displayImage,
+            namingMode: namingMode,
+            queueIndex: queueIndex,
+            queueTotal: queueTotal,
+            showsLivePreviewDraft: showsLivePreviewDraft,
+            exportJPEGQuality: exportJPEGQuality,
+            liveCanvasWidth: liveCanvasWidth,
+            liveCanvasHeight: liveCanvasHeight
+        ) + technicalSections(
+            product: product,
+            displayImage: displayImage,
+            exportJPEGQuality: exportJPEGQuality
+        )
     }
 
-    private static func pixelRows(for image: UIImage, exportQuality: Double) -> [PreviewPhotoInfoRow] {
+    private static func imageSection(title: String, image: UIImage, exportQuality: Double) -> PreviewPhotoInfoSection {
+        PreviewPhotoInfoSection(
+            title: title,
+            rows: primaryPixelRows(for: image, exportQuality: exportQuality) + technicalPixelRows(for: image, exportQuality: exportQuality)
+        )
+    }
+
+    private static func primaryPixelRows(for image: UIImage, exportQuality: Double) -> [PreviewPhotoInfoRow] {
         let cg = image.cgImage
         let w = cg?.width ?? Int(image.size.width * image.scale)
         let h = cg?.height ?? Int(image.size.height * image.scale)
         let mp = Double(w * h) / 1_000_000.0
-        let orient = orientationLabel(image.imageOrientation)
-        let colorSpace = (cg?.colorSpace?.name as String?) ?? "—"
-        let hasAlpha = cg.map { $0.alphaInfo != .none && $0.alphaInfo != .noneSkipFirst && $0.alphaInfo != .noneSkipLast } ?? false
-        let estBytes = estimatedJPEGBytes(image: image, quality: exportQuality)
-
         return [
             .init(title: "Dimensions", value: "\(w) × \(h) px"),
             .init(title: "Megapixels", value: String(format: "%.2f MP", mp)),
+            .init(title: "Est. JPEG size", value: estimatedJPEGBytes(image: image, quality: exportQuality)),
+        ]
+    }
+
+    private static func technicalPixelRows(for image: UIImage, exportQuality: Double) -> [PreviewPhotoInfoRow] {
+        let cg = image.cgImage
+        let colorSpace = (cg?.colorSpace?.name as String?) ?? "—"
+        let hasAlpha = cg.map { $0.alphaInfo != .none && $0.alphaInfo != .noneSkipFirst && $0.alphaInfo != .noneSkipLast } ?? false
+        return [
             .init(title: "Point size", value: String(format: "%.0f × %.0f pt @%.0fx", image.size.width, image.size.height, image.scale)),
-            .init(title: "Orientation", value: orient),
+            .init(title: "Orientation", value: orientationLabel(image.imageOrientation)),
             .init(title: "Color space", value: colorSpace),
             .init(title: "Alpha channel", value: hasAlpha ? "Yes" : "No"),
-            .init(title: "Est. JPEG size", value: estBytes),
         ]
     }
 
@@ -410,24 +587,6 @@ enum PreviewPhotoMetadataBuilder {
         case .gradient: return "Gradient"
         case .image: return "Image"
         }
-    }
-
-    private static func gradientDetailRows(fill: BackgroundFillSpec) -> [PreviewPhotoInfoRow] {
-        if fill.fillKind == .image, let selection = fill.imageSelection {
-            let title = ImageBackgroundFolderCatalog.definition(id: selection.backgroundID)?.title ?? selection.backgroundID
-            return [
-                .init(title: "Image background", value: title),
-                .init(title: "Shadow", value: selection.shadow.rawValue),
-                .init(title: "Scale", value: String(format: "%.0f%%", selection.placement.scaleMultiplier * 100)),
-            ]
-        }
-        guard fill.fillKind == .gradient else { return [] }
-        return [
-            .init(title: "Gradient type", value: fill.gradientType.rawValue),
-            .init(title: "Direction", value: fill.gradientDirection.rawValue),
-            .init(title: "Angle", value: "\(Int(fill.gradientAngleDegrees))°"),
-            .init(title: "Color stops", value: "\(fill.gradientStops.count)"),
-        ]
     }
 
     private static func flipSummary(horizontal: Bool, vertical: Bool) -> String {

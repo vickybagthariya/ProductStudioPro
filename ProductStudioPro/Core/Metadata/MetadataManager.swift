@@ -132,6 +132,83 @@ final class MetadataManager: ObservableObject {
         )
     }
 
+    // MARK: - Catalog edits
+
+    /// Saves catalog metadata for a queue image and mirrors it to every image that shares the same UPC/identifier.
+    func updateCatalogMetadata(
+        forCapturedProductID id: UUID,
+        sharedUPC: String,
+        siblingCapturedIDs: [UUID],
+        _ metadata: ProductMetadata
+    ) {
+        guard var current = bundle else { return }
+        let now = Date()
+        var targets = Set(siblingCapturedIDs)
+        targets.insert(id)
+
+        // Also include any assets already linked under products that share barcode/sku with this UPC.
+        let upcKey = sharedUPC.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !upcKey.isEmpty {
+            for product in current.products where
+                product.metadata.barcode == upcKey
+                || product.metadata.sku == upcKey
+                || product.imageAssetIDs.contains(id) {
+                targets.formUnion(product.imageAssetIDs)
+            }
+        }
+
+        var touchedProductIDs = Set<UUID>()
+        for assetID in targets {
+            guard let productIdx = current.products.firstIndex(where: { $0.imageAssetIDs.contains(assetID) }) else {
+                continue
+            }
+            let productID = current.products[productIdx].id
+            guard !touchedProductIDs.contains(productID) else { continue }
+            touchedProductIDs.insert(productID)
+            current.products[productIdx].metadata.applyCatalogEdits(from: metadata)
+            current.products[productIdx].notes = current.products[productIdx].metadata.notes
+        }
+
+        current.project.lastModified = now
+        bundle = current
+        if let sessionID { scheduleSave(sessionID: sessionID) }
+    }
+
+    /// Seeds metadata for a newly identified capture when fields are still empty.
+    func seedIdentityIfNeeded(
+        forCapturedProductID id: UUID,
+        upc: String,
+        productName: String?
+    ) {
+        guard var current = bundle,
+              let idx = current.products.firstIndex(where: { $0.imageAssetIDs.contains(id) }) else { return }
+        var meta = current.products[idx].metadata
+        var changed = false
+        if meta.barcode.isEmpty, !upc.isEmpty {
+            meta.barcode = upc
+            changed = true
+        }
+        if meta.sku.isEmpty, !upc.isEmpty {
+            meta.sku = upc
+            changed = true
+        }
+        if meta.productName.isEmpty {
+            let name = (productName?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
+                ?? upc
+            if !name.isEmpty {
+                meta.productName = name
+                changed = true
+            }
+        }
+        guard changed else { return }
+        meta.modifiedDate = Date()
+        meta.lastEditedDate = meta.modifiedDate
+        current.products[idx].metadata = meta
+        current.project.lastModified = meta.modifiedDate
+        bundle = current
+        if let sessionID { scheduleSave(sessionID: sessionID) }
+    }
+
     // MARK: - Export history
 
     func recordExport(
@@ -220,6 +297,11 @@ final class MetadataManager: ObservableObject {
             CSVExportColumn.exportDate.rawValue: dateFormatter.string(from: row.exportDate),
             CSVExportColumn.fileFormat.rawValue: row.format.fileExtension.uppercased(),
             CSVExportColumn.resolution.rawValue: resolution,
+            CSVExportColumn.description.rawValue: productMeta.description,
+            CSVExportColumn.variant.rawValue: productMeta.variant,
+            CSVExportColumn.color.rawValue: productMeta.color,
+            CSVExportColumn.size.rawValue: productMeta.size,
+            CSVExportColumn.material.rawValue: productMeta.material,
         ]
     }
 

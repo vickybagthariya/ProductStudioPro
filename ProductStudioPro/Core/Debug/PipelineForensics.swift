@@ -81,9 +81,7 @@ enum PipelineForensics {
         guard let cutoutRaw = ImageProcessor.extractForegroundCutout(
             from: original,
             mode: product.enhancementMode,
-            strength: product.studioAIStrength,
-            cutoutFeather: product.cutoutFeather,
-            cutoutBrushMaskData: product.cutoutBrushMaskData
+            strength: product.studioAIStrength
         ) else {
             let summary = CompareSummary(
                 fVsHSubjectDeltaL: nil, fVsMSubjectDeltaL: nil, mVsISubjectDeltaL: nil,
@@ -185,8 +183,6 @@ enum PipelineForensics {
             photoFilterIntensity: product.photoFilterIntensity,
             adjustAutoEnhance: product.adjustAutoEnhance,
             toneAdjustments: product.toneAdjustments,
-            cutoutFeather: product.cutoutFeather,
-            cutoutBrushMaskData: product.cutoutBrushMaskData,
             studioShadow: resolvedShadow,
             applyBrandMark: !product.suppressBrandMark,
             imageNameText: product.upc,

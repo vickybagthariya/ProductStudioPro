@@ -4,6 +4,10 @@ import UIKit
 /// Horizontal Photos-style style picker with live thumbnails of the current image.
 struct PhotosStyleFilterStrip: View {
     let productID: UUID
+    /// Explicit revision so SwiftUI rebuilds thumbs when background/style cache invalidates.
+    var cacheRevision: Int = 0
+    /// Background fill fingerprint — content can change without bitmap size changing.
+    var backgroundFingerprint: String = ""
     /// Filter-neutral composite (never the tuned canvas preview).
     let neutralSourceImage: UIImage?
     var adjustAutoEnhance: Bool = false
@@ -23,15 +27,12 @@ struct PhotosStyleFilterStrip: View {
     }
 
     private var cacheKey: String {
-        StylePreviewCacheRevisionStore.shared.cacheKey(for: productID)
+        "\(productID.uuidString)-r\(cacheRevision)"
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.stack) {
             HStack {
-                Text("Filters")
-                    .font(DS.TypeScale.dockSection)
-                    .foregroundStyle(DS.ColorToken.label)
                 Spacer(minLength: 0)
                 if !StylePreviewStripConfig.extendedFilters.isEmpty {
                     Button(showExtendedFilters ? "Less" : "More looks") {
@@ -73,8 +74,22 @@ struct PhotosStyleFilterStrip: View {
             }
         }
         .onAppear { scheduleProxyPrepare() }
-        .onChange(of: neutralSourceToken) { _, _ in scheduleProxyPrepare(debounced: true) }
-        .onChange(of: adjustAutoEnhance) { _, _ in scheduleProxyPrepare(debounced: true) }
+        .onChange(of: neutralSourceToken) { _, _ in
+            proxyBase = nil
+            scheduleProxyPrepare(debounced: true)
+        }
+        .onChange(of: adjustAutoEnhance) { _, _ in
+            proxyBase = nil
+            scheduleProxyPrepare(debounced: true)
+        }
+        .onChange(of: cacheRevision) { _, _ in
+            proxyBase = nil
+            scheduleProxyPrepare(debounced: false)
+        }
+        .onChange(of: backgroundFingerprint) { _, _ in
+            proxyBase = nil
+            scheduleProxyPrepare(debounced: true)
+        }
         .onDisappear {
             proxyPrepareTask?.cancel()
             proxyPrepareTask = nil
@@ -82,11 +97,12 @@ struct PhotosStyleFilterStrip: View {
         }
     }
 
-    /// Changes when the neutral bitmap or cache revision changes.
+    /// Changes when the neutral bitmap, fill, or cache revision changes.
     private var neutralSourceToken: String {
-        guard let neutralSourceImage, let cg = neutralSourceImage.cgImage else { return "nil" }
-        let rev = StylePreviewCacheRevisionStore.shared.revision(for: productID)
-        return "\(productID.uuidString)-r\(rev)-ae\(adjustAutoEnhance)-\(cg.width)x\(cg.height)-\(cg.bytesPerRow)"
+        guard let neutralSourceImage, let cg = neutralSourceImage.cgImage else {
+            return "nil-r\(cacheRevision)-\(backgroundFingerprint)"
+        }
+        return "\(productID.uuidString)-r\(cacheRevision)-ae\(adjustAutoEnhance)-\(backgroundFingerprint)-\(cg.width)x\(cg.height)-\(cg.bytesPerRow)"
     }
 
     private func stylePlaceholderCell(filter: ExportPhotoFilter) -> some View {

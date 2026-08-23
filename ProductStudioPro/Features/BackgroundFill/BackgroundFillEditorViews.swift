@@ -133,6 +133,7 @@ struct PowerPointBackgroundFillEditor: View {
 
     @State private var selectedStopID: UUID?
     @State private var showGradientGroupPicker = false
+    @State private var showGradientAdvanced = false
     @State private var formatTab: FormatBackgroundTab = .color
     @State private var imagePickerBrowseTab: ImageBackgroundBrowseTab = .library
 
@@ -163,9 +164,21 @@ struct PowerPointBackgroundFillEditor: View {
                 case .color:
                     solidColorSection
                 case .gradient:
-                    gradientTypeDirectionRow
+                    // Presets first — advanced type/direction/stops behind disclosure.
                     gradientPresetGroupsSection
-                    angleSection
+                    DisclosureGroup(isExpanded: $showGradientAdvanced) {
+                        VStack(alignment: .leading, spacing: DS.Space.tight) {
+                            gradientTypeDirectionRow
+                            angleSection
+                            gradientStopsSection
+                        }
+                        .padding(.top, DS.Space.tight)
+                    } label: {
+                        Text("Customize gradient")
+                            .font(DS.TypeScale.caption.weight(.semibold))
+                            .foregroundStyle(DS.ColorToken.label)
+                    }
+                    .tint(DS.ColorToken.accent)
                 case .scene, .online:
                     imageSummarySection
                     if formatTab == .scene {
@@ -253,7 +266,7 @@ struct PowerPointBackgroundFillEditor: View {
 
     private var formatTabSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            sectionLabel("Background")
+            sectionLabel("Fill type")
             HStack(spacing: 6) {
                 ForEach(FormatBackgroundTab.allCases) { tab in
                     DSFillKindChoice(

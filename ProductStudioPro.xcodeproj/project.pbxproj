@@ -28,6 +28,9 @@
 		AA0000020000000000000001 /* SessionDiskStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000020000000000000002 /* SessionDiskStore.swift */; };
 		AA0000040000000000000001 /* ImageImportDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000040000000000000002 /* ImageImportDecoder.swift */; };
 		AA0000060000000000000001 /* MarkupEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000060000000000000002 /* MarkupEditorView.swift */; };
+		LOUPE0020000000000000001 /* LoupeEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = LOUPE0020000000000000002 /* LoupeEditorView.swift */; };
+		LOUPE0010000000000000001 /* LoupeModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = LOUPE0010000000000000002 /* LoupeModels.swift */; };
+		MKUPUI010000000000000001 /* MarkupTextChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = MKUPUI010000000000000002 /* MarkupTextChrome.swift */; };
 		AA0000070000000000000001 /* BackgroundFillSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000070000000000000002 /* BackgroundFillSystem.swift */; };
 		AA0000080000000000000001 /* BackgroundFillEditorViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000080000000000000002 /* BackgroundFillEditorViews.swift */; };
 		AA0000090000000000000001 /* SubjectLiftInteraction.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000090000000000000002 /* SubjectLiftInteraction.swift */; };
@@ -59,6 +62,98 @@
 		AA0000F300000000000001 /* PipelineCompareView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000F300000000000002 /* PipelineCompareView.swift */; };
 		AA0000F500000000000001 /* ProcessedWriteForensics.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000F500000000000002 /* ProcessedWriteForensics.swift */; };
 		AA0000F600000000000001 /* ProcessedWriteForensicsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000F600000000000002 /* ProcessedWriteForensicsTests.swift */; };
+		AA0001180000000000000001 /* CaptureQualityClassifierV2Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0001180000000000000002 /* CaptureQualityClassifierV2Tests.swift */; };
+		AA0000F700000000000001 /* CaptureForensics.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000F700000000000002 /* CaptureForensics.swift */; };
+        AA0000FC000000000000001 /* HighResLineage.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000FC000000000000002 /* HighResLineage.swift */; };
+		AA0001040000000000000001 /* ExportPerf.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000104000000000000002 /* ExportPerf.swift */; };
+		AA0001050000000000000001 /* CompositePerf.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000105000000000000002 /* CompositePerf.swift */; };
+		AA0001060000000000000001 /* ExportCancellation.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000106000000000000002 /* ExportCancellation.swift */; };
+		AA0001070000000000000001 /* ExportProgressController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000107000000000000002 /* ExportProgressController.swift */; };
+		AA0001080000000000000001 /* ExportBatchProgressBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000108000000000000002 /* ExportBatchProgressBridge.swift */; };
+		AA0001090000000000000001 /* ExportProgressView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000109000000000000002 /* ExportProgressView.swift */; };
+		AA00010A0000000000000001 /* BatchExportTelemetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00010A000000000000002 /* BatchExportTelemetry.swift */; };
+		AA0001100000000000000001 /* CaptureSharpnessDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0001100000000000000002 /* CaptureSharpnessDiagnostics.swift */; };
+		AA0001110000000000000001 /* CaptureSharpnessCalibration.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0001110000000000000002 /* CaptureSharpnessCalibration.swift */; };
+		AA0001120000000000000001 /* CaptureQualityCompareView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0001120000000000000002 /* CaptureQualityCompareView.swift */; };
+		AA0001130000000000000001 /* CaptureSharpnessKernel.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0001130000000000000002 /* CaptureSharpnessKernel.swift */; };
+		AA0001140000000000000001 /* CaptureQualitySnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0001140000000000000002 /* CaptureQualitySnapshot.swift */; };
+		AA0001150000000000000001 /* CaptureQualityClassifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0001150000000000000002 /* CaptureQualityClassifier.swift */; };
+		AA0001160000000000000001 /* CaptureQualityAnalyzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0001160000000000000002 /* CaptureQualityAnalyzer.swift */; };
+		AA0001190000000000000001 /* CaptureSubjectDetailAnalyzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0001190000000000000002 /* CaptureSubjectDetailAnalyzer.swift */; };
+		AA00011A0000000000000001 /* CaptureSubjectDetailAnalyzerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00011A0000000000000002 /* CaptureSubjectDetailAnalyzerTests.swift */; };
+		CAMF0010000000000000001 /* ProductCameraLifecycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0010000000000000002 /* ProductCameraLifecycle.swift */; };
+		CAMF0020000000000000001 /* ProductCameraFoundationTelemetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0020000000000000002 /* ProductCameraFoundationTelemetry.swift */; };
+		CAMF0030000000000000001 /* ProductCameraFoundationImageIO.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0030000000000000002 /* ProductCameraFoundationImageIO.swift */; };
+		CAMF0040000000000000001 /* ProductCameraFoundationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0040000000000000002 /* ProductCameraFoundationStore.swift */; };
+		CAMF0050000000000000001 /* ProductPhotoCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0050000000000000002 /* ProductPhotoCapture.swift */; };
+		CAMF0060000000000000001 /* ProductCaptureService.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0060000000000000002 /* ProductCaptureService.swift */; };
+		CAMF0070000000000000001 /* ProductCameraFoundationModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0070000000000000002 /* ProductCameraFoundationModel.swift */; };
+		CAMF0080000000000000001 /* ProductCameraPreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0080000000000000002 /* ProductCameraPreviewView.swift */; };
+		CAMF0090000000000000001 /* ProductCameraFoundationLabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0090000000000000002 /* ProductCameraFoundationLabView.swift */; };
+		CAMF00A0000000000000001 /* ProductCameraLifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF00A0000000000000002 /* ProductCameraLifecycleTests.swift */; };
+		CAMF00B0000000000000001 /* ProductCameraFoundationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF00B0000000000000002 /* ProductCameraFoundationTests.swift */; };
+		CAMF00C0000000000000001 /* ProductCaptureSessionCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF00C0000000000000002 /* ProductCaptureSessionCoordinator.swift */; };
+		CAMF00D0000000000000001 /* ProductCaptureSessionCoordinatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF00D0000000000000002 /* ProductCaptureSessionCoordinatorTests.swift */; };
+		CAMF00E0000000000000001 /* ProductCameraRunReconciler.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF00E0000000000000002 /* ProductCameraRunReconciler.swift */; };
+		CAMF00F0000000000000001 /* ProductCameraRunReconcilerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF00F0000000000000002 /* ProductCameraRunReconcilerTests.swift */; };
+		CAMF0200000000000000001 /* ProductCameraFocusTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0200000000000000002 /* ProductCameraFocusTypes.swift */; };
+		CAMF0210000000000000001 /* ProductCameraSettleCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0210000000000000002 /* ProductCameraSettleCoordinator.swift */; };
+		CAMF0220000000000000001 /* ProductCameraFocusSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0220000000000000002 /* ProductCameraFocusSession.swift */; };
+		CAMF0230000000000000001 /* ProductCameraFocusPlaneStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0230000000000000002 /* ProductCameraFocusPlaneStore.swift */; };
+		CAMF0240000000000000001 /* ProductCameraFocusTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0240000000000000002 /* ProductCameraFocusTests.swift */; };
+		CAMF0250000000000000001 /* ProductCameraSettleCoordinatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0250000000000000002 /* ProductCameraSettleCoordinatorTests.swift */; };
+		CAMF0260000000000000001 /* ProductCameraExportLifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0260000000000000002 /* ProductCameraExportLifecycleTests.swift */; };
+		CAMF0270000000000000001 /* ProductCameraFoundationDocumentExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0270000000000000002 /* ProductCameraFoundationDocumentExport.swift */; };
+		CAMF0300000000000000001 /* ProductCameraBracketTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0300000000000000002 /* ProductCameraBracketTypes.swift */; };
+		CAMF0310000000000000001 /* ProductCameraBracketPlanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0310000000000000002 /* ProductCameraBracketPlanner.swift */; };
+		CAMF0320000000000000001 /* ProductCameraBracketAnalyzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0320000000000000002 /* ProductCameraBracketAnalyzer.swift */; };
+		CAMF0330000000000000001 /* ProductCameraAdaptiveBracketCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0330000000000000002 /* ProductCameraAdaptiveBracketCoordinator.swift */; };
+		CAMF0340000000000000001 /* ProductCameraAdaptiveBracketStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0340000000000000002 /* ProductCameraAdaptiveBracketStore.swift */; };
+		CAMF0350000000000000001 /* ProductCameraBracketPlannerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0350000000000000002 /* ProductCameraBracketPlannerTests.swift */; };
+		CAMF0360000000000000001 /* ProductCameraAdaptiveBracketCoordinatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0360000000000000002 /* ProductCameraAdaptiveBracketCoordinatorTests.swift */; };
+		CAMF0370000000000000001 /* ProductCameraBracketAnalyzerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0370000000000000002 /* ProductCameraBracketAnalyzerTests.swift */; };
+		CAMF0380000000000000001 /* ProductCameraAdaptiveBracketLifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0380000000000000002 /* ProductCameraAdaptiveBracketLifecycleTests.swift */; };
+		CAMF0390000000000000001 /* ProductCameraBracketPerf.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0390000000000000002 /* ProductCameraBracketPerf.swift */; };
+		CAMF0400000000000000001 /* ProductCameraAdaptiveBracketPerfTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0400000000000000002 /* ProductCameraAdaptiveBracketPerfTests.swift */; };
+		CAMF0410000000000000001 /* ProductCameraAdaptiveExportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0410000000000000002 /* ProductCameraAdaptiveExportTests.swift */; };
+		CAMF0500000000000000001 /* ProductCameraFusionTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0500000000000000002 /* ProductCameraFusionTypes.swift */; };
+		CAMF0510000000000000001 /* ProductCameraFusionPlanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0510000000000000002 /* ProductCameraFusionPlanner.swift */; };
+		CAMF0520000000000000001 /* ProductCameraFrameRegistrar.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0520000000000000002 /* ProductCameraFrameRegistrar.swift */; };
+		CAMF0530000000000000001 /* ProductCameraFocusMapBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0530000000000000002 /* ProductCameraFocusMapBuilder.swift */; };
+		CAMF0540000000000000001 /* ProductCameraFusionRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0540000000000000002 /* ProductCameraFusionRenderer.swift */; };
+		CAMF0670000000000000001 /* ProductCameraFusionCanonicalWorking.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0670000000000000002 /* ProductCameraFusionCanonicalWorking.swift */; };
+		CAMF0680000000000000001 /* ProductCameraFusionCanonicalGeometryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0680000000000000002 /* ProductCameraFusionCanonicalGeometryTests.swift */; };
+		CAMF0690000000000000001 /* ProductCameraFusionEffectiveness.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0690000000000000002 /* ProductCameraFusionEffectiveness.swift */; };
+		CAMF0700000000000000001 /* ProductCameraFusionEffectivenessTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0700000000000000002 /* ProductCameraFusionEffectivenessTests.swift */; };
+		CAMF0710000000000000001 /* ProductCameraFusionRegisteredFocusMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0710000000000000002 /* ProductCameraFusionRegisteredFocusMap.swift */; };
+		CAMF0720000000000000001 /* ProductCameraFusionRegisteredFocusMapTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0720000000000000002 /* ProductCameraFusionRegisteredFocusMapTests.swift */; };
+		CAMF0730000000000000001 /* ProductCameraFusionAdaptiveAttribution.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0730000000000000002 /* ProductCameraFusionAdaptiveAttribution.swift */; };
+		CAMF0740000000000000001 /* ProductCameraFusionAdaptiveAttributionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0740000000000000002 /* ProductCameraFusionAdaptiveAttributionTests.swift */; };
+		CAMF0750000000000000001 /* ProductCameraFusionWatchdogOwnershipTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0750000000000000002 /* ProductCameraFusionWatchdogOwnershipTests.swift */; };
+		CAMF0760000000000000001 /* ProductCameraFusionSubjectMaskAB.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0760000000000000002 /* ProductCameraFusionSubjectMaskAB.swift */; };
+		CAMF0770000000000000001 /* ProductCameraFusionSubjectMaskABTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0770000000000000002 /* ProductCameraFusionSubjectMaskABTests.swift */; };
+		CAMF0780000000000000001 /* ProductCameraFusionSharpnessLoss.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0780000000000000002 /* ProductCameraFusionSharpnessLoss.swift */; };
+		CAMF0790000000000000001 /* ProductCameraFusionSharpnessLossTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0790000000000000002 /* ProductCameraFusionSharpnessLossTests.swift */; };
+		CAMF0550000000000000001 /* ProductCameraFusionValidator.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0550000000000000002 /* ProductCameraFusionValidator.swift */; };
+		CAMF0560000000000000001 /* ProductCameraFusionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0560000000000000002 /* ProductCameraFusionStore.swift */; };
+		CAMF0570000000000000001 /* ProductCameraFusionEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0570000000000000002 /* ProductCameraFusionEngine.swift */; };
+		CAMF0630000000000000001 /* ProductCameraFusionQualityEvaluator.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0630000000000000002 /* ProductCameraFusionQualityEvaluator.swift */; };
+		CAMF0600000000000000001 /* ProductCameraFusionSubjectMask.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0600000000000000002 /* ProductCameraFusionSubjectMask.swift */; };
+		CAMF0580000000000000001 /* ProductCameraFusionCompareView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0580000000000000002 /* ProductCameraFusionCompareView.swift */; };
+		CAMF0590000000000000001 /* ProductCameraFusionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0590000000000000002 /* ProductCameraFusionTests.swift */; };
+		CAMF0610000000000000001 /* ProductCameraFusionSubjectMaskTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0610000000000000002 /* ProductCameraFusionSubjectMaskTests.swift */; };
+		CAMF0620000000000000001 /* ProductCameraFusionReliabilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0620000000000000002 /* ProductCameraFusionReliabilityTests.swift */; };
+		CAMF0640000000000000001 /* ProductCameraFusionQualityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0640000000000000002 /* ProductCameraFusionQualityTests.swift */; };
+		CAMF0650000000000000001 /* ProductCameraFusionValidatorLatencyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0650000000000000002 /* ProductCameraFusionValidatorLatencyTests.swift */; };
+		CAMF0660000000000000001 /* ProductCameraFusionOrientationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0660000000000000002 /* ProductCameraFusionOrientationTests.swift */; };
+		CAP000070000000000000001 /* CaptureSoftPhotoWarning.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAP000070000000000000002 /* CaptureSoftPhotoWarning.swift */; };
+		AA0000FD000000000000001 /* ProductionExportResolution.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000FD000000000000002 /* ProductionExportResolution.swift */; };
+		AA0000FE000000000000001 /* HighResExportEligibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000FE000000000000002 /* HighResExportEligibility.swift */; };
+		AA0000FF000000000000001 /* ExportEffectScaling.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000FF000000000000002 /* ExportEffectScaling.swift */; };
+		AA0001020000000000000001 /* ExportConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0001020000000000000002 /* ExportConfiguration.swift */; };
+		AA0001030000000000000001 /* ExportConfigurationSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0001030000000000000002 /* ExportConfigurationSheet.swift */; };
+		AA0001000000000000000001 /* HighResExportMemory.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0001000000000000000002 /* HighResExportMemory.swift */; };
+		AA0000F900000000000001 /* ImageAssetPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000F900000000000002 /* ImageAssetPipeline.swift */; };
 		AA0000220000000000000001 /* ImageBackgroundEditorViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000220000000000000002 /* ImageBackgroundEditorViews.swift */; };
 		AA0000230000000000000001 /* BackgroundAssets in Resources */ = {isa = PBXBuildFile; fileRef = AA0000230000000000000002 /* BackgroundAssets */; };
 		AA0000250000000000000001 /* ImageBackgroundFavoritesStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000250000000000000002 /* ImageBackgroundFavoritesStore.swift */; };
@@ -91,6 +186,7 @@
 		AA0000A400000000000001 /* ManifestGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000A400000000000002 /* ManifestGenerator.swift */; };
 		AA0000A500000000000001 /* ZipExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000A500000000000002 /* ZipExporter.swift */; };
 		AA0000A600000000000001 /* ExportPackageEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000A600000000000002 /* ExportPackageEngine.swift */; };
+		AA0000FA000000000000001 /* ExportRenderEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000FA000000000000002 /* ExportRenderEngine.swift */; };
 		AA0000B100000000000001 /* ProductMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000B100000000000002 /* ProductMetadata.swift */; };
 		AA0000B200000000000001 /* ImageMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000B200000000000002 /* ImageMetadata.swift */; };
 		AA0000B300000000000001 /* ProjectMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000B300000000000002 /* ProjectMetadata.swift */; };
@@ -98,6 +194,7 @@
 		AA0000B500000000000001 /* ImageAsset.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000B500000000000002 /* ImageAsset.swift */; };
 		AA0000B600000000000001 /* MetadataStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000B600000000000002 /* MetadataStore.swift */; };
 		AA0000B700000000000001 /* MetadataManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000B700000000000002 /* MetadataManager.swift */; };
+		AA0000E100000000000001 /* ProductMetadataEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000E100000000000002 /* ProductMetadataEditorView.swift */; };
 		AA0000C100000000000001 /* PSDesignColors.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000C100000000000002 /* PSDesignColors.swift */; };
 		AA0000C200000000000001 /* PSDesignTypography.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000C200000000000002 /* PSDesignTypography.swift */; };
 		AA0000C300000000000001 /* PSDesignSpacing.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000C300000000000002 /* PSDesignSpacing.swift */; };
@@ -118,7 +215,6 @@
 		AA0000D600000000000001 /* HomePreviewSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000D600000000000002 /* HomePreviewSupport.swift */; };
 		AA0000D700000000000001 /* HomeImportSourceCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000D700000000000002 /* HomeImportSourceCatalog.swift */; };
 		AA0000D800000000000001 /* HomeMoreImportOptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000D800000000000002 /* HomeMoreImportOptions.swift */; };
-		AA0000830000000000000001 /* CutoutEdgeBrushSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000830000000000000002 /* CutoutEdgeBrushSheet.swift */; };
 		AA0000840000000000000001 /* ToneAdjustSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000840000000000000002 /* ToneAdjustSheet.swift */; };
 		B1FEED010000000000000001 /* InteractionFeedback.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1FEED020000000000000002 /* InteractionFeedback.swift */; };
 		E88FB8AD9EEF4663873545BD /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07465169BE0144BBB664A299 /* SettingsView.swift */; };
@@ -155,6 +251,9 @@
 		AA0000020000000000000002 /* SessionDiskStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionDiskStore.swift; sourceTree = "<group>"; };
 		AA0000040000000000000002 /* ImageImportDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageImportDecoder.swift; sourceTree = "<group>"; };
 		AA0000060000000000000002 /* MarkupEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkupEditorView.swift; sourceTree = "<group>"; };
+		LOUPE0020000000000000002 /* LoupeEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoupeEditorView.swift; sourceTree = "<group>"; };
+		LOUPE0010000000000000002 /* LoupeModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoupeModels.swift; sourceTree = "<group>"; };
+		MKUPUI010000000000000002 /* MarkupTextChrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkupTextChrome.swift; sourceTree = "<group>"; };
 		AA0000070000000000000002 /* BackgroundFillSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundFillSystem.swift; sourceTree = "<group>"; };
 		AA0000080000000000000002 /* BackgroundFillEditorViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundFillEditorViews.swift; sourceTree = "<group>"; };
 		AA0000090000000000000002 /* SubjectLiftInteraction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubjectLiftInteraction.swift; sourceTree = "<group>"; };
@@ -186,6 +285,98 @@
 		AA0000F300000000000002 /* PipelineCompareView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PipelineCompareView.swift; sourceTree = "<group>"; };
 		AA0000F500000000000002 /* ProcessedWriteForensics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessedWriteForensics.swift; sourceTree = "<group>"; };
 		AA0000F600000000000002 /* ProcessedWriteForensicsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessedWriteForensicsTests.swift; sourceTree = "<group>"; };
+		AA0001180000000000000002 /* CaptureQualityClassifierV2Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureQualityClassifierV2Tests.swift; sourceTree = "<group>"; };
+		AA0000F700000000000002 /* CaptureForensics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureForensics.swift; sourceTree = "<group>"; };
+		AA0000FC000000000000002 /* HighResLineage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HighResLineage.swift; sourceTree = "<group>"; };
+		AA000104000000000000002 /* ExportPerf.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportPerf.swift; sourceTree = "<group>"; };
+		AA000105000000000000002 /* CompositePerf.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompositePerf.swift; sourceTree = "<group>"; };
+		AA000106000000000000002 /* ExportCancellation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportCancellation.swift; sourceTree = "<group>"; };
+		AA000107000000000000002 /* ExportProgressController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportProgressController.swift; sourceTree = "<group>"; };
+		AA000108000000000000002 /* ExportBatchProgressBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportBatchProgressBridge.swift; sourceTree = "<group>"; };
+		AA000109000000000000002 /* ExportProgressView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportProgressView.swift; sourceTree = "<group>"; };
+		AA00010A000000000000002 /* BatchExportTelemetry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatchExportTelemetry.swift; sourceTree = "<group>"; };
+		AA0001100000000000000002 /* CaptureSharpnessDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureSharpnessDiagnostics.swift; sourceTree = "<group>"; };
+		AA0001110000000000000002 /* CaptureSharpnessCalibration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureSharpnessCalibration.swift; sourceTree = "<group>"; };
+		AA0001120000000000000002 /* CaptureQualityCompareView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureQualityCompareView.swift; sourceTree = "<group>"; };
+		AA0001130000000000000002 /* CaptureSharpnessKernel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureSharpnessKernel.swift; sourceTree = "<group>"; };
+		AA0001140000000000000002 /* CaptureQualitySnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureQualitySnapshot.swift; sourceTree = "<group>"; };
+		AA0001150000000000000002 /* CaptureQualityClassifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureQualityClassifier.swift; sourceTree = "<group>"; };
+		AA0001160000000000000002 /* CaptureQualityAnalyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureQualityAnalyzer.swift; sourceTree = "<group>"; };
+		AA0001190000000000000002 /* CaptureSubjectDetailAnalyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureSubjectDetailAnalyzer.swift; sourceTree = "<group>"; };
+		AA00011A0000000000000002 /* CaptureSubjectDetailAnalyzerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureSubjectDetailAnalyzerTests.swift; sourceTree = "<group>"; };
+		CAMF0010000000000000002 /* ProductCameraLifecycle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraLifecycle.swift; sourceTree = "<group>"; };
+		CAMF0020000000000000002 /* ProductCameraFoundationTelemetry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFoundationTelemetry.swift; sourceTree = "<group>"; };
+		CAMF0030000000000000002 /* ProductCameraFoundationImageIO.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFoundationImageIO.swift; sourceTree = "<group>"; };
+		CAMF0040000000000000002 /* ProductCameraFoundationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFoundationStore.swift; sourceTree = "<group>"; };
+		CAMF0050000000000000002 /* ProductPhotoCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductPhotoCapture.swift; sourceTree = "<group>"; };
+		CAMF0060000000000000002 /* ProductCaptureService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCaptureService.swift; sourceTree = "<group>"; };
+		CAMF0070000000000000002 /* ProductCameraFoundationModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFoundationModel.swift; sourceTree = "<group>"; };
+		CAMF0080000000000000002 /* ProductCameraPreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraPreviewView.swift; sourceTree = "<group>"; };
+		CAMF0090000000000000002 /* ProductCameraFoundationLabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFoundationLabView.swift; sourceTree = "<group>"; };
+		CAMF00A0000000000000002 /* ProductCameraLifecycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraLifecycleTests.swift; sourceTree = "<group>"; };
+		CAMF00B0000000000000002 /* ProductCameraFoundationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFoundationTests.swift; sourceTree = "<group>"; };
+		CAMF00C0000000000000002 /* ProductCaptureSessionCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCaptureSessionCoordinator.swift; sourceTree = "<group>"; };
+		CAMF00D0000000000000002 /* ProductCaptureSessionCoordinatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCaptureSessionCoordinatorTests.swift; sourceTree = "<group>"; };
+		CAMF00E0000000000000002 /* ProductCameraRunReconciler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraRunReconciler.swift; sourceTree = "<group>"; };
+		CAMF00F0000000000000002 /* ProductCameraRunReconcilerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraRunReconcilerTests.swift; sourceTree = "<group>"; };
+		CAMF0200000000000000002 /* ProductCameraFocusTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFocusTypes.swift; sourceTree = "<group>"; };
+		CAMF0210000000000000002 /* ProductCameraSettleCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraSettleCoordinator.swift; sourceTree = "<group>"; };
+		CAMF0220000000000000002 /* ProductCameraFocusSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFocusSession.swift; sourceTree = "<group>"; };
+		CAMF0230000000000000002 /* ProductCameraFocusPlaneStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFocusPlaneStore.swift; sourceTree = "<group>"; };
+		CAMF0240000000000000002 /* ProductCameraFocusTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFocusTests.swift; sourceTree = "<group>"; };
+		CAMF0250000000000000002 /* ProductCameraSettleCoordinatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraSettleCoordinatorTests.swift; sourceTree = "<group>"; };
+		CAMF0260000000000000002 /* ProductCameraExportLifecycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraExportLifecycleTests.swift; sourceTree = "<group>"; };
+		CAMF0270000000000000002 /* ProductCameraFoundationDocumentExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFoundationDocumentExport.swift; sourceTree = "<group>"; };
+		CAMF0300000000000000002 /* ProductCameraBracketTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraBracketTypes.swift; sourceTree = "<group>"; };
+		CAMF0310000000000000002 /* ProductCameraBracketPlanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraBracketPlanner.swift; sourceTree = "<group>"; };
+		CAMF0320000000000000002 /* ProductCameraBracketAnalyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraBracketAnalyzer.swift; sourceTree = "<group>"; };
+		CAMF0330000000000000002 /* ProductCameraAdaptiveBracketCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraAdaptiveBracketCoordinator.swift; sourceTree = "<group>"; };
+		CAMF0340000000000000002 /* ProductCameraAdaptiveBracketStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraAdaptiveBracketStore.swift; sourceTree = "<group>"; };
+		CAMF0350000000000000002 /* ProductCameraBracketPlannerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraBracketPlannerTests.swift; sourceTree = "<group>"; };
+		CAMF0360000000000000002 /* ProductCameraAdaptiveBracketCoordinatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraAdaptiveBracketCoordinatorTests.swift; sourceTree = "<group>"; };
+		CAMF0370000000000000002 /* ProductCameraBracketAnalyzerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraBracketAnalyzerTests.swift; sourceTree = "<group>"; };
+		CAMF0380000000000000002 /* ProductCameraAdaptiveBracketLifecycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraAdaptiveBracketLifecycleTests.swift; sourceTree = "<group>"; };
+		CAMF0390000000000000002 /* ProductCameraBracketPerf.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraBracketPerf.swift; sourceTree = "<group>"; };
+		CAMF0400000000000000002 /* ProductCameraAdaptiveBracketPerfTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraAdaptiveBracketPerfTests.swift; sourceTree = "<group>"; };
+		CAMF0410000000000000002 /* ProductCameraAdaptiveExportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraAdaptiveExportTests.swift; sourceTree = "<group>"; };
+		CAMF0500000000000000002 /* ProductCameraFusionTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFusionTypes.swift; sourceTree = "<group>"; };
+		CAMF0510000000000000002 /* ProductCameraFusionPlanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFusionPlanner.swift; sourceTree = "<group>"; };
+		CAMF0520000000000000002 /* ProductCameraFrameRegistrar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFrameRegistrar.swift; sourceTree = "<group>"; };
+		CAMF0530000000000000002 /* ProductCameraFocusMapBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFocusMapBuilder.swift; sourceTree = "<group>"; };
+		CAMF0540000000000000002 /* ProductCameraFusionRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFusionRenderer.swift; sourceTree = "<group>"; };
+		CAMF0670000000000000002 /* ProductCameraFusionCanonicalWorking.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFusionCanonicalWorking.swift; sourceTree = "<group>"; };
+		CAMF0680000000000000002 /* ProductCameraFusionCanonicalGeometryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFusionCanonicalGeometryTests.swift; sourceTree = "<group>"; };
+		CAMF0690000000000000002 /* ProductCameraFusionEffectiveness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFusionEffectiveness.swift; sourceTree = "<group>"; };
+		CAMF0700000000000000002 /* ProductCameraFusionEffectivenessTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFusionEffectivenessTests.swift; sourceTree = "<group>"; };
+		CAMF0710000000000000002 /* ProductCameraFusionRegisteredFocusMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFusionRegisteredFocusMap.swift; sourceTree = "<group>"; };
+		CAMF0720000000000000002 /* ProductCameraFusionRegisteredFocusMapTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFusionRegisteredFocusMapTests.swift; sourceTree = "<group>"; };
+		CAMF0730000000000000002 /* ProductCameraFusionAdaptiveAttribution.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFusionAdaptiveAttribution.swift; sourceTree = "<group>"; };
+		CAMF0740000000000000002 /* ProductCameraFusionAdaptiveAttributionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFusionAdaptiveAttributionTests.swift; sourceTree = "<group>"; };
+		CAMF0750000000000000002 /* ProductCameraFusionWatchdogOwnershipTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFusionWatchdogOwnershipTests.swift; sourceTree = "<group>"; };
+		CAMF0760000000000000002 /* ProductCameraFusionSubjectMaskAB.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFusionSubjectMaskAB.swift; sourceTree = "<group>"; };
+		CAMF0770000000000000002 /* ProductCameraFusionSubjectMaskABTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFusionSubjectMaskABTests.swift; sourceTree = "<group>"; };
+		CAMF0780000000000000002 /* ProductCameraFusionSharpnessLoss.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFusionSharpnessLoss.swift; sourceTree = "<group>"; };
+		CAMF0790000000000000002 /* ProductCameraFusionSharpnessLossTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFusionSharpnessLossTests.swift; sourceTree = "<group>"; };
+		CAMF0550000000000000002 /* ProductCameraFusionValidator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFusionValidator.swift; sourceTree = "<group>"; };
+		CAMF0560000000000000002 /* ProductCameraFusionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFusionStore.swift; sourceTree = "<group>"; };
+		CAMF0570000000000000002 /* ProductCameraFusionEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFusionEngine.swift; sourceTree = "<group>"; };
+		CAMF0630000000000000002 /* ProductCameraFusionQualityEvaluator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFusionQualityEvaluator.swift; sourceTree = "<group>"; };
+		CAMF0600000000000000002 /* ProductCameraFusionSubjectMask.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFusionSubjectMask.swift; sourceTree = "<group>"; };
+		CAMF0580000000000000002 /* ProductCameraFusionCompareView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFusionCompareView.swift; sourceTree = "<group>"; };
+		CAMF0590000000000000002 /* ProductCameraFusionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFusionTests.swift; sourceTree = "<group>"; };
+		CAMF0610000000000000002 /* ProductCameraFusionSubjectMaskTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFusionSubjectMaskTests.swift; sourceTree = "<group>"; };
+		CAMF0620000000000000002 /* ProductCameraFusionReliabilityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFusionReliabilityTests.swift; sourceTree = "<group>"; };
+		CAMF0640000000000000002 /* ProductCameraFusionQualityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFusionQualityTests.swift; sourceTree = "<group>"; };
+		CAMF0650000000000000002 /* ProductCameraFusionValidatorLatencyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFusionValidatorLatencyTests.swift; sourceTree = "<group>"; };
+		CAMF0660000000000000002 /* ProductCameraFusionOrientationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFusionOrientationTests.swift; sourceTree = "<group>"; };
+		CAP000070000000000000002 /* CaptureSoftPhotoWarning.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureSoftPhotoWarning.swift; sourceTree = "<group>"; };
+		AA0000FD000000000000002 /* ProductionExportResolution.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductionExportResolution.swift; sourceTree = "<group>"; };
+		AA0000FE000000000000002 /* HighResExportEligibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HighResExportEligibility.swift; sourceTree = "<group>"; };
+		AA0000FF000000000000002 /* ExportEffectScaling.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportEffectScaling.swift; sourceTree = "<group>"; };
+		AA0001020000000000000002 /* ExportConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportConfiguration.swift; sourceTree = "<group>"; };
+		AA0001030000000000000002 /* ExportConfigurationSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportConfigurationSheet.swift; sourceTree = "<group>"; };
+		AA0001000000000000000002 /* HighResExportMemory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HighResExportMemory.swift; sourceTree = "<group>"; };
+		AA0000F900000000000002 /* ImageAssetPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageAssetPipeline.swift; sourceTree = "<group>"; };
 		AA0000220000000000000002 /* ImageBackgroundEditorViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageBackgroundEditorViews.swift; sourceTree = "<group>"; };
 		AA0000230000000000000002 /* BackgroundAssets */ = {isa = PBXFileReference; explicitFileType = folder; includeInIndex = 0; path = BackgroundAssets; sourceTree = "<group>"; };
 		AA0000250000000000000002 /* ImageBackgroundFavoritesStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageBackgroundFavoritesStore.swift; sourceTree = "<group>"; };
@@ -220,6 +411,7 @@
 		AA0000A400000000000002 /* ManifestGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManifestGenerator.swift; sourceTree = "<group>"; };
 		AA0000A500000000000002 /* ZipExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZipExporter.swift; sourceTree = "<group>"; };
 		AA0000A600000000000002 /* ExportPackageEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportPackageEngine.swift; sourceTree = "<group>"; };
+		AA0000FA000000000000002 /* ExportRenderEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportRenderEngine.swift; sourceTree = "<group>"; };
 		AA0000B100000000000002 /* ProductMetadata.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductMetadata.swift; sourceTree = "<group>"; };
 		AA0000B200000000000002 /* ImageMetadata.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageMetadata.swift; sourceTree = "<group>"; };
 		AA0000B300000000000002 /* ProjectMetadata.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectMetadata.swift; sourceTree = "<group>"; };
@@ -227,6 +419,7 @@
 		AA0000B500000000000002 /* ImageAsset.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageAsset.swift; sourceTree = "<group>"; };
 		AA0000B600000000000002 /* MetadataStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetadataStore.swift; sourceTree = "<group>"; };
 		AA0000B700000000000002 /* MetadataManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetadataManager.swift; sourceTree = "<group>"; };
+		AA0000E100000000000002 /* ProductMetadataEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductMetadataEditorView.swift; sourceTree = "<group>"; };
 		AA0000C100000000000002 /* PSDesignColors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PSDesignColors.swift; sourceTree = "<group>"; };
 		AA0000C200000000000002 /* PSDesignTypography.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PSDesignTypography.swift; sourceTree = "<group>"; };
 		AA0000C300000000000002 /* PSDesignSpacing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PSDesignSpacing.swift; sourceTree = "<group>"; };
@@ -247,7 +440,6 @@
 		AA0000D600000000000002 /* HomePreviewSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomePreviewSupport.swift; sourceTree = "<group>"; };
 		AA0000D700000000000002 /* HomeImportSourceCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeImportSourceCatalog.swift; sourceTree = "<group>"; };
 		AA0000D800000000000002 /* HomeMoreImportOptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeMoreImportOptions.swift; sourceTree = "<group>"; };
-		AA0000830000000000000002 /* CutoutEdgeBrushSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CutoutEdgeBrushSheet.swift; sourceTree = "<group>"; };
 		AA0000840000000000000002 /* ToneAdjustSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToneAdjustSheet.swift; sourceTree = "<group>"; };
 		B1FEED020000000000000002 /* InteractionFeedback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InteractionFeedback.swift; sourceTree = "<group>"; };
 		B98B5DC643764A48B217E551 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
@@ -338,9 +530,22 @@
 				AA0000A700000000000002 /* Export */,
 				AA0000330000000000000002 /* Persistence */,
 				AA0000340000000000000002 /* Utilities */,
+				AA0001170000000000000002 /* CaptureQuality */,
 				AA0000F000000000000002 /* Debug */,
 			);
 			path = Core;
+			sourceTree = "<group>";
+		};
+		AA0001170000000000000002 /* CaptureQuality */ = {
+			isa = PBXGroup;
+			children = (
+				AA0001130000000000000002 /* CaptureSharpnessKernel.swift */,
+				AA0001140000000000000002 /* CaptureQualitySnapshot.swift */,
+				AA0001150000000000000002 /* CaptureQualityClassifier.swift */,
+				AA0001160000000000000002 /* CaptureQualityAnalyzer.swift */,
+				AA0001190000000000000002 /* CaptureSubjectDetailAnalyzer.swift */,
+			);
+			path = CaptureQuality;
 			sourceTree = "<group>";
 		};
 		AA0000F000000000000002 /* Debug */ = {
@@ -348,6 +553,68 @@
 			children = (
 				AA0000F100000000000002 /* PipelineForensics.swift */,
 				AA0000F500000000000002 /* ProcessedWriteForensics.swift */,
+				AA0000F700000000000002 /* CaptureForensics.swift */,
+				AA0000FC000000000000002 /* HighResLineage.swift */,
+				AA000104000000000000002 /* ExportPerf.swift */,
+				AA000105000000000000002 /* CompositePerf.swift */,
+				AA00010A000000000000002 /* BatchExportTelemetry.swift */,
+				AA0001100000000000000002 /* CaptureSharpnessDiagnostics.swift */,
+				AA0001110000000000000002 /* CaptureSharpnessCalibration.swift */,
+				AA0001000000000000000002 /* HighResExportMemory.swift */,
+				CAMF0000000000000000002 /* CameraFoundation */,
+			);
+			path = Debug;
+			sourceTree = "<group>";
+		};
+		CAMF0000000000000000002 /* CameraFoundation */ = {
+			isa = PBXGroup;
+			children = (
+				CAMF0010000000000000002 /* ProductCameraLifecycle.swift */,
+				CAMF0020000000000000002 /* ProductCameraFoundationTelemetry.swift */,
+				CAMF0030000000000000002 /* ProductCameraFoundationImageIO.swift */,
+				CAMF0040000000000000002 /* ProductCameraFoundationStore.swift */,
+				CAMF0050000000000000002 /* ProductPhotoCapture.swift */,
+				CAMF0060000000000000002 /* ProductCaptureService.swift */,
+				CAMF00C0000000000000002 /* ProductCaptureSessionCoordinator.swift */,
+				CAMF00E0000000000000002 /* ProductCameraRunReconciler.swift */,
+				CAMF0200000000000000002 /* ProductCameraFocusTypes.swift */,
+				CAMF0210000000000000002 /* ProductCameraSettleCoordinator.swift */,
+				CAMF0220000000000000002 /* ProductCameraFocusSession.swift */,
+				CAMF0230000000000000002 /* ProductCameraFocusPlaneStore.swift */,
+				CAMF0270000000000000002 /* ProductCameraFoundationDocumentExport.swift */,
+				CAMF0300000000000000002 /* ProductCameraBracketTypes.swift */,
+				CAMF0310000000000000002 /* ProductCameraBracketPlanner.swift */,
+				CAMF0320000000000000002 /* ProductCameraBracketAnalyzer.swift */,
+				CAMF0330000000000000002 /* ProductCameraAdaptiveBracketCoordinator.swift */,
+				CAMF0340000000000000002 /* ProductCameraAdaptiveBracketStore.swift */,
+				CAMF0390000000000000002 /* ProductCameraBracketPerf.swift */,
+				CAMF0500000000000000002 /* ProductCameraFusionTypes.swift */,
+				CAMF0510000000000000002 /* ProductCameraFusionPlanner.swift */,
+				CAMF0520000000000000002 /* ProductCameraFrameRegistrar.swift */,
+				CAMF0530000000000000002 /* ProductCameraFocusMapBuilder.swift */,
+				CAMF0540000000000000002 /* ProductCameraFusionRenderer.swift */,
+				CAMF0670000000000000002 /* ProductCameraFusionCanonicalWorking.swift */,
+				CAMF0690000000000000002 /* ProductCameraFusionEffectiveness.swift */,
+				CAMF0710000000000000002 /* ProductCameraFusionRegisteredFocusMap.swift */,
+				CAMF0730000000000000002 /* ProductCameraFusionAdaptiveAttribution.swift */,
+				CAMF0760000000000000002 /* ProductCameraFusionSubjectMaskAB.swift */,
+				CAMF0780000000000000002 /* ProductCameraFusionSharpnessLoss.swift */,
+				CAMF0550000000000000002 /* ProductCameraFusionValidator.swift */,
+				CAMF0560000000000000002 /* ProductCameraFusionStore.swift */,
+				CAMF0570000000000000002 /* ProductCameraFusionEngine.swift */,
+				CAMF0630000000000000002 /* ProductCameraFusionQualityEvaluator.swift */,
+				CAMF0600000000000000002 /* ProductCameraFusionSubjectMask.swift */,
+				CAMF0070000000000000002 /* ProductCameraFoundationModel.swift */,
+				CAMF0080000000000000002 /* ProductCameraPreviewView.swift */,
+			);
+			path = CameraFoundation;
+			sourceTree = "<group>";
+		};
+		CAMF0100000000000000002 /* Debug */ = {
+			isa = PBXGroup;
+			children = (
+				CAMF0090000000000000002 /* ProductCameraFoundationLabView.swift */,
+				CAMF0580000000000000002 /* ProductCameraFusionCompareView.swift */,
 			);
 			path = Debug;
 			sourceTree = "<group>";
@@ -372,6 +639,7 @@
 				B98B5DC643764A48B217E551 /* Models.swift */,
 				WFP000010000000000000002 /* StudioPreset.swift */,
 				AA0000600000000000000002 /* ImageProcessor.swift */,
+				AA0000F900000000000002 /* ImageAssetPipeline.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -402,6 +670,14 @@
 				AA0000A400000000000002 /* ManifestGenerator.swift */,
 				AA0000A500000000000002 /* ZipExporter.swift */,
 				AA0000A600000000000002 /* ExportPackageEngine.swift */,
+				AA0000FA000000000000002 /* ExportRenderEngine.swift */,
+				AA0000FD000000000000002 /* ProductionExportResolution.swift */,
+				AA0000FE000000000000002 /* HighResExportEligibility.swift */,
+				AA0000FF000000000000002 /* ExportEffectScaling.swift */,
+				AA0001020000000000000002 /* ExportConfiguration.swift */,
+				AA000106000000000000002 /* ExportCancellation.swift */,
+				AA000107000000000000002 /* ExportProgressController.swift */,
+				AA000108000000000000002 /* ExportBatchProgressBridge.swift */,
 			);
 			path = Export;
 			sourceTree = "<group>";
@@ -472,7 +748,9 @@
 				AA0000390000000000000002 /* Queue */,
 				AA00003A0000000000000002 /* Preview */,
 				AA00003B0000000000000002 /* Settings */,
+				AA0000E200000000000002 /* MetadataUI */,
 				AA00003C0000000000000002 /* Markup */,
+				LOUPE0000000000000000002 /* Loupe */,
 				AA00003D0000000000000002 /* Import */,
 				AA00003E0000000000000002 /* BackgroundFill */,
 				AA00003F0000000000000002 /* ImageBackground */,
@@ -480,6 +758,7 @@
 				AA0000410000000000000002 /* GroupedCover */,
 				AA0000540000000000000002 /* BrandMark */,
 				AA00009D0000000000000002 /* Polish */,
+				CAMF0100000000000000002 /* Debug */,
 			);
 			path = Features;
 			sourceTree = "<group>";
@@ -512,6 +791,7 @@
 				CAP000040000000000000002 /* CaptureCameraSections.swift */,
 				CAP000050000000000000002 /* CaptureProductIdentificationSection.swift */,
 				CAP000060000000000000002 /* CapturePreviewSupport.swift */,
+				CAP000070000000000000002 /* CaptureSoftPhotoWarning.swift */,
 				DD62493125D7416BA838D6FF /* CameraCaptureView.swift */,
 				AA0000420000000000000002 /* CameraSessionSettings.swift */,
 				4E15C3847D2D44C5B2ABD0DD /* BarcodeScannerView.swift */,
@@ -525,6 +805,8 @@
 				F1742D33B4914C4BBEE60F3F /* QueueView.swift */,
 				AA0000620000000000000002 /* QueueSupportViews.swift */,
 				AA0000500000000000000002 /* ExportShareOptionsSheet.swift */,
+				AA0001030000000000000002 /* ExportConfigurationSheet.swift */,
+				AA000109000000000000002 /* ExportProgressView.swift */,
 				AA0000810000000000000002 /* SyncLookSheet.swift */,
 				AA0000510000000000000002 /* AddToSessionFolderSheet.swift */,
 			);
@@ -536,10 +818,10 @@
 			children = (
 				AA00000A0000000000000002 /* PreviewPhotosChrome.swift */,
 				AA0000610000000000000002 /* ImagePreviewPagerView.swift */,
-				AA0000830000000000000002 /* CutoutEdgeBrushSheet.swift */,
 				AA0000840000000000000002 /* ToneAdjustSheet.swift */,
 				AA0000100000000000000002 /* PreviewPhotoInfoSheet.swift */,
 				AA0000F300000000000002 /* PipelineCompareView.swift */,
+				AA0001120000000000000002 /* CaptureQualityCompareView.swift */,
 				AA00000F0000000000000002 /* PreviewZoomGestures.swift */,
 				AA00000B0000000000000002 /* PhotosStyleFilterStrip.swift */,
 				AA00000E0000000000000002 /* StylePreviewThumbnailRenderer.swift */,
@@ -556,12 +838,30 @@
 			path = Settings;
 			sourceTree = "<group>";
 		};
+		AA0000E200000000000002 /* MetadataUI */ = {
+			isa = PBXGroup;
+			children = (
+				AA0000E100000000000002 /* ProductMetadataEditorView.swift */,
+			);
+			path = Metadata;
+			sourceTree = "<group>";
+		};
 		AA00003C0000000000000002 /* Markup */ = {
 			isa = PBXGroup;
 			children = (
 				AA0000060000000000000002 /* MarkupEditorView.swift */,
+				MKUPUI010000000000000002 /* MarkupTextChrome.swift */,
 			);
 			path = Markup;
+			sourceTree = "<group>";
+		};
+		LOUPE0000000000000000002 /* Loupe */ = {
+			isa = PBXGroup;
+			children = (
+				LOUPE0010000000000000002 /* LoupeModels.swift */,
+				LOUPE0020000000000000002 /* LoupeEditorView.swift */,
+			);
+			path = Loupe;
 			sourceTree = "<group>";
 		};
 		AA00003D0000000000000002 /* Import */ = {
@@ -654,6 +954,34 @@
 			children = (
 				AA0000710000000000000002 /* CatalogLogicTests.swift */,
 				AA0000F600000000000002 /* ProcessedWriteForensicsTests.swift */,
+				AA0001180000000000000002 /* CaptureQualityClassifierV2Tests.swift */,
+				AA00011A0000000000000002 /* CaptureSubjectDetailAnalyzerTests.swift */,
+				CAMF00A0000000000000002 /* ProductCameraLifecycleTests.swift */,
+				CAMF00B0000000000000002 /* ProductCameraFoundationTests.swift */,
+				CAMF00D0000000000000002 /* ProductCaptureSessionCoordinatorTests.swift */,
+				CAMF00F0000000000000002 /* ProductCameraRunReconcilerTests.swift */,
+				CAMF0240000000000000002 /* ProductCameraFocusTests.swift */,
+				CAMF0250000000000000002 /* ProductCameraSettleCoordinatorTests.swift */,
+				CAMF0260000000000000002 /* ProductCameraExportLifecycleTests.swift */,
+				CAMF0350000000000000002 /* ProductCameraBracketPlannerTests.swift */,
+				CAMF0360000000000000002 /* ProductCameraAdaptiveBracketCoordinatorTests.swift */,
+				CAMF0370000000000000002 /* ProductCameraBracketAnalyzerTests.swift */,
+				CAMF0380000000000000002 /* ProductCameraAdaptiveBracketLifecycleTests.swift */,
+				CAMF0400000000000000002 /* ProductCameraAdaptiveBracketPerfTests.swift */,
+				CAMF0410000000000000002 /* ProductCameraAdaptiveExportTests.swift */,
+				CAMF0590000000000000002 /* ProductCameraFusionTests.swift */,
+				CAMF0610000000000000002 /* ProductCameraFusionSubjectMaskTests.swift */,
+				CAMF0620000000000000002 /* ProductCameraFusionReliabilityTests.swift */,
+				CAMF0640000000000000002 /* ProductCameraFusionQualityTests.swift */,
+				CAMF0650000000000000002 /* ProductCameraFusionValidatorLatencyTests.swift */,
+				CAMF0660000000000000002 /* ProductCameraFusionOrientationTests.swift */,
+				CAMF0680000000000000002 /* ProductCameraFusionCanonicalGeometryTests.swift */,
+				CAMF0700000000000000002 /* ProductCameraFusionEffectivenessTests.swift */,
+				CAMF0720000000000000002 /* ProductCameraFusionRegisteredFocusMapTests.swift */,
+				CAMF0740000000000000002 /* ProductCameraFusionAdaptiveAttributionTests.swift */,
+				CAMF0750000000000000002 /* ProductCameraFusionWatchdogOwnershipTests.swift */,
+				CAMF0770000000000000002 /* ProductCameraFusionSubjectMaskABTests.swift */,
+				CAMF0790000000000000002 /* ProductCameraFusionSharpnessLossTests.swift */,
 			);
 			path = ProductStudioProTests;
 			sourceTree = "<group>";
@@ -785,9 +1113,63 @@
 				5E6F2D3B5FF0491E99C0B640 /* Models.swift in Sources */,
 				WFP000010000000000000001 /* StudioPreset.swift in Sources */,
 				AA0000600000000000000001 /* ImageProcessor.swift in Sources */,
+				AA0000F900000000000001 /* ImageAssetPipeline.swift in Sources */,
 				AA0000F100000000000001 /* PipelineForensics.swift in Sources */,
 				AA0000F500000000000001 /* ProcessedWriteForensics.swift in Sources */,
+				AA0000F700000000000001 /* CaptureForensics.swift in Sources */,
+				AA0000FC000000000000001 /* HighResLineage.swift in Sources */,
+				AA0001040000000000000001 /* ExportPerf.swift in Sources */,
+				AA0001050000000000000001 /* CompositePerf.swift in Sources */,
+				AA00010A0000000000000001 /* BatchExportTelemetry.swift in Sources */,
+				AA0001000000000000000001 /* HighResExportMemory.swift in Sources */,
+				AA0001100000000000000001 /* CaptureSharpnessDiagnostics.swift in Sources */,
+				AA0001110000000000000001 /* CaptureSharpnessCalibration.swift in Sources */,
+				AA0001130000000000000001 /* CaptureSharpnessKernel.swift in Sources */,
+				AA0001140000000000000001 /* CaptureQualitySnapshot.swift in Sources */,
+				AA0001150000000000000001 /* CaptureQualityClassifier.swift in Sources */,
+				AA0001160000000000000001 /* CaptureQualityAnalyzer.swift in Sources */,
+				AA0001190000000000000001 /* CaptureSubjectDetailAnalyzer.swift in Sources */,
+				CAMF0010000000000000001 /* ProductCameraLifecycle.swift in Sources */,
+				CAMF0020000000000000001 /* ProductCameraFoundationTelemetry.swift in Sources */,
+				CAMF0030000000000000001 /* ProductCameraFoundationImageIO.swift in Sources */,
+				CAMF0040000000000000001 /* ProductCameraFoundationStore.swift in Sources */,
+				CAMF0050000000000000001 /* ProductPhotoCapture.swift in Sources */,
+				CAMF0060000000000000001 /* ProductCaptureService.swift in Sources */,
+				CAMF00C0000000000000001 /* ProductCaptureSessionCoordinator.swift in Sources */,
+				CAMF00E0000000000000001 /* ProductCameraRunReconciler.swift in Sources */,
+				CAMF0200000000000000001 /* ProductCameraFocusTypes.swift in Sources */,
+				CAMF0210000000000000001 /* ProductCameraSettleCoordinator.swift in Sources */,
+				CAMF0220000000000000001 /* ProductCameraFocusSession.swift in Sources */,
+				CAMF0230000000000000001 /* ProductCameraFocusPlaneStore.swift in Sources */,
+				CAMF0270000000000000001 /* ProductCameraFoundationDocumentExport.swift in Sources */,
+				CAMF0300000000000000001 /* ProductCameraBracketTypes.swift in Sources */,
+				CAMF0310000000000000001 /* ProductCameraBracketPlanner.swift in Sources */,
+				CAMF0320000000000000001 /* ProductCameraBracketAnalyzer.swift in Sources */,
+				CAMF0330000000000000001 /* ProductCameraAdaptiveBracketCoordinator.swift in Sources */,
+				CAMF0340000000000000001 /* ProductCameraAdaptiveBracketStore.swift in Sources */,
+				CAMF0390000000000000001 /* ProductCameraBracketPerf.swift in Sources */,
+				CAMF0500000000000000001 /* ProductCameraFusionTypes.swift in Sources */,
+				CAMF0510000000000000001 /* ProductCameraFusionPlanner.swift in Sources */,
+				CAMF0520000000000000001 /* ProductCameraFrameRegistrar.swift in Sources */,
+				CAMF0530000000000000001 /* ProductCameraFocusMapBuilder.swift in Sources */,
+				CAMF0540000000000000001 /* ProductCameraFusionRenderer.swift in Sources */,
+				CAMF0670000000000000001 /* ProductCameraFusionCanonicalWorking.swift in Sources */,
+				CAMF0690000000000000001 /* ProductCameraFusionEffectiveness.swift in Sources */,
+				CAMF0710000000000000001 /* ProductCameraFusionRegisteredFocusMap.swift in Sources */,
+				CAMF0730000000000000001 /* ProductCameraFusionAdaptiveAttribution.swift in Sources */,
+				CAMF0760000000000000001 /* ProductCameraFusionSubjectMaskAB.swift in Sources */,
+				CAMF0780000000000000001 /* ProductCameraFusionSharpnessLoss.swift in Sources */,
+				CAMF0550000000000000001 /* ProductCameraFusionValidator.swift in Sources */,
+				CAMF0560000000000000001 /* ProductCameraFusionStore.swift in Sources */,
+				CAMF0570000000000000001 /* ProductCameraFusionEngine.swift in Sources */,
+				CAMF0630000000000000001 /* ProductCameraFusionQualityEvaluator.swift in Sources */,
+				CAMF0600000000000000001 /* ProductCameraFusionSubjectMask.swift in Sources */,
+				CAMF0070000000000000001 /* ProductCameraFoundationModel.swift in Sources */,
+				CAMF0080000000000000001 /* ProductCameraPreviewView.swift in Sources */,
+				CAMF0090000000000000001 /* ProductCameraFoundationLabView.swift in Sources */,
+				CAMF0580000000000000001 /* ProductCameraFusionCompareView.swift in Sources */,
 				AA0000F300000000000001 /* PipelineCompareView.swift in Sources */,
+				AA0001120000000000000001 /* CaptureQualityCompareView.swift in Sources */,
 				AA0000610000000000000001 /* ImagePreviewPagerView.swift in Sources */,
 				AA0000620000000000000001 /* QueueSupportViews.swift in Sources */,
 				AA0000810000000000000001 /* SyncLookSheet.swift in Sources */,
@@ -801,6 +1183,16 @@
 				AA0000A400000000000001 /* ManifestGenerator.swift in Sources */,
 				AA0000A500000000000001 /* ZipExporter.swift in Sources */,
 				AA0000A600000000000001 /* ExportPackageEngine.swift in Sources */,
+				AA0000FA000000000000001 /* ExportRenderEngine.swift in Sources */,
+				AA0000FD000000000000001 /* ProductionExportResolution.swift in Sources */,
+				AA0000FE000000000000001 /* HighResExportEligibility.swift in Sources */,
+				AA0000FF000000000000001 /* ExportEffectScaling.swift in Sources */,
+				AA0001020000000000000001 /* ExportConfiguration.swift in Sources */,
+				AA0001060000000000000001 /* ExportCancellation.swift in Sources */,
+				AA0001070000000000000001 /* ExportProgressController.swift in Sources */,
+				AA0001080000000000000001 /* ExportBatchProgressBridge.swift in Sources */,
+				AA0001030000000000000001 /* ExportConfigurationSheet.swift in Sources */,
+				AA0001090000000000000001 /* ExportProgressView.swift in Sources */,
 				AA0000B100000000000001 /* ProductMetadata.swift in Sources */,
 				AA0000B200000000000001 /* ImageMetadata.swift in Sources */,
 				AA0000B300000000000001 /* ProjectMetadata.swift in Sources */,
@@ -808,7 +1200,7 @@
 				AA0000B500000000000001 /* ImageAsset.swift in Sources */,
 				AA0000B600000000000001 /* MetadataStore.swift in Sources */,
 				AA0000B700000000000001 /* MetadataManager.swift in Sources */,
-				AA0000830000000000000001 /* CutoutEdgeBrushSheet.swift in Sources */,
+				AA0000E100000000000001 /* ProductMetadataEditorView.swift in Sources */,
 				AA0000840000000000000001 /* ToneAdjustSheet.swift in Sources */,
 				03871152C2654EEB8FBFA005 /* Feedback.swift in Sources */,
 				B1FEED010000000000000001 /* InteractionFeedback.swift in Sources */,
@@ -832,6 +1224,7 @@
 				CAP000040000000000000001 /* CaptureCameraSections.swift in Sources */,
 				CAP000050000000000000001 /* CaptureProductIdentificationSection.swift in Sources */,
 				CAP000060000000000000001 /* CapturePreviewSupport.swift in Sources */,
+				CAP000070000000000000001 /* CaptureSoftPhotoWarning.swift in Sources */,
 				EFCCD88D1FF9489AA34BFAA9 /* CameraCaptureView.swift in Sources */,
 				AA0000420000000000000001 /* CameraSessionSettings.swift in Sources */,
 				267C7A0832E64CFCB7FD4AC4 /* BarcodeScannerView.swift in Sources */,
@@ -844,6 +1237,9 @@
 				AA0000020000000000000001 /* SessionDiskStore.swift in Sources */,
 				AA0000040000000000000001 /* ImageImportDecoder.swift in Sources */,
 				AA0000060000000000000001 /* MarkupEditorView.swift in Sources */,
+				LOUPE0020000000000000001 /* LoupeEditorView.swift in Sources */,
+				LOUPE0010000000000000001 /* LoupeModels.swift in Sources */,
+				MKUPUI010000000000000001 /* MarkupTextChrome.swift in Sources */,
 				AA0000070000000000000001 /* BackgroundFillSystem.swift in Sources */,
 				AA00000C0000000000000001 /* GradientPresetCatalog.swift in Sources */,
 				AA0000080000000000000001 /* BackgroundFillEditorViews.swift in Sources */,
@@ -879,6 +1275,34 @@
 			files = (
 				AA0000710000000000000001 /* CatalogLogicTests.swift in Sources */,
 				AA0000F600000000000001 /* ProcessedWriteForensicsTests.swift in Sources */,
+				AA0001180000000000000001 /* CaptureQualityClassifierV2Tests.swift in Sources */,
+				AA00011A0000000000000001 /* CaptureSubjectDetailAnalyzerTests.swift in Sources */,
+				CAMF00A0000000000000001 /* ProductCameraLifecycleTests.swift in Sources */,
+				CAMF00B0000000000000001 /* ProductCameraFoundationTests.swift in Sources */,
+				CAMF00D0000000000000001 /* ProductCaptureSessionCoordinatorTests.swift in Sources */,
+				CAMF00F0000000000000001 /* ProductCameraRunReconcilerTests.swift in Sources */,
+				CAMF0240000000000000001 /* ProductCameraFocusTests.swift in Sources */,
+				CAMF0250000000000000001 /* ProductCameraSettleCoordinatorTests.swift in Sources */,
+				CAMF0260000000000000001 /* ProductCameraExportLifecycleTests.swift in Sources */,
+				CAMF0350000000000000001 /* ProductCameraBracketPlannerTests.swift in Sources */,
+				CAMF0360000000000000001 /* ProductCameraAdaptiveBracketCoordinatorTests.swift in Sources */,
+				CAMF0370000000000000001 /* ProductCameraBracketAnalyzerTests.swift in Sources */,
+				CAMF0380000000000000001 /* ProductCameraAdaptiveBracketLifecycleTests.swift in Sources */,
+				CAMF0400000000000000001 /* ProductCameraAdaptiveBracketPerfTests.swift in Sources */,
+				CAMF0410000000000000001 /* ProductCameraAdaptiveExportTests.swift in Sources */,
+				CAMF0590000000000000001 /* ProductCameraFusionTests.swift in Sources */,
+				CAMF0610000000000000001 /* ProductCameraFusionSubjectMaskTests.swift in Sources */,
+				CAMF0620000000000000001 /* ProductCameraFusionReliabilityTests.swift in Sources */,
+				CAMF0640000000000000001 /* ProductCameraFusionQualityTests.swift in Sources */,
+				CAMF0650000000000000001 /* ProductCameraFusionValidatorLatencyTests.swift in Sources */,
+				CAMF0660000000000000001 /* ProductCameraFusionOrientationTests.swift in Sources */,
+				CAMF0680000000000000001 /* ProductCameraFusionCanonicalGeometryTests.swift in Sources */,
+				CAMF0700000000000000001 /* ProductCameraFusionEffectivenessTests.swift in Sources */,
+				CAMF0720000000000000001 /* ProductCameraFusionRegisteredFocusMapTests.swift in Sources */,
+				CAMF0740000000000000001 /* ProductCameraFusionAdaptiveAttributionTests.swift in Sources */,
+				CAMF0750000000000000001 /* ProductCameraFusionWatchdogOwnershipTests.swift in Sources */,
+				CAMF0770000000000000001 /* ProductCameraFusionSubjectMaskABTests.swift in Sources */,
+				CAMF0790000000000000001 /* ProductCameraFusionSharpnessLossTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

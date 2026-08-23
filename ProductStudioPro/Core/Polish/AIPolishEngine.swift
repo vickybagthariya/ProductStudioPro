@@ -203,6 +203,9 @@ final class LocalAIPolishBackend: AIPolishEnhancing {
         }
         let bounds = extent.integral
         guard bounds.width > 0, bounds.height > 0 else { return source }
+        #if DEBUG
+        CompositePerf.mark("CI_RENDER")
+        #endif
         guard let outCG = context.createCGImage(output, from: bounds) else { return nil }
         return UIImage(cgImage: outCG, scale: source.scale, orientation: .up)
     }

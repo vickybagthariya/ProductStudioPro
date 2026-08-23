@@ -13,6 +13,7 @@ struct CaptureFlowScaffold<Content: View>: View {
     var subtitle: String? = nil
     let queueCount: Int
     let onBack: () -> Void
+    let onHome: () -> Void
     let onQueue: () -> Void
     var scrollDismissesKeyboardInteractively: Bool = false
     @Binding var scrollTargetID: String?
@@ -27,7 +28,7 @@ struct CaptureFlowScaffold<Content: View>: View {
                     content()
                         .padding(.horizontal, PSDesignSpacing.screenHorizontal)
                         .padding(.top, PSDesignSpacing.sm)
-                        .padding(.bottom, PSDesignSpacing.xxl)
+                        .padding(.bottom, PSDesignSpacing.lg)
                 }
                 .scrollDismissesKeyboard(scrollDismissesKeyboardInteractively ? .interactively : .never)
                 .onChange(of: scrollTargetID) { _, targetID in
@@ -40,9 +41,23 @@ struct CaptureFlowScaffold<Content: View>: View {
                     }
                 }
             }
+
+            reviewQueueFooter
         }
         .background(PSDesignColors.background)
         .navigationBarHidden(true)
+    }
+
+    private var reviewQueueTitle: String {
+        "Review Queue (\(queueCount))"
+    }
+
+    private var reviewQueueFooter: some View {
+        SecondaryButton(reviewQueueTitle, systemImage: PSDesignIcons.queue, action: onQueue)
+            .padding(.horizontal, PSDesignSpacing.screenHorizontal)
+            .padding(.top, PSDesignSpacing.sm)
+            .safeAreaPadding(.bottom, 10)
+            .accessibilityLabel("Review queue, \(queueCount) items")
     }
 
     private var header: some View {
@@ -55,10 +70,20 @@ struct CaptureFlowScaffold<Content: View>: View {
             )
 
             VStack(alignment: .leading, spacing: PSDesignSpacing.xs) {
-                Text(title)
-                    .font(PSDesignTypography.headline)
-                    .foregroundStyle(PSDesignColors.textPrimary)
-                    .lineLimit(1)
+                HStack(alignment: .center, spacing: PSDesignSpacing.xs) {
+                    Text(title)
+                        .font(PSDesignTypography.headline)
+                        .foregroundStyle(PSDesignColors.textPrimary)
+                        .lineLimit(1)
+
+                    CircularIconButton(
+                        systemName: PSDesignIcons.home,
+                        accessibilityLabel: "Home",
+                        style: .ghost,
+                        action: onHome
+                    )
+                }
+
                 if let subtitle {
                     Text(subtitle)
                         .psCaption()
@@ -67,29 +92,6 @@ struct CaptureFlowScaffold<Content: View>: View {
             }
 
             Spacer(minLength: PSDesignSpacing.sm)
-
-            Button(action: onQueue) {
-                HStack(spacing: PSDesignSpacing.xs) {
-                    Image(systemName: PSDesignIcons.queue)
-                        .font(.caption.weight(.semibold))
-                    Text("Queue")
-                        .font(PSDesignTypography.caption)
-                    if queueCount > 0 {
-                        Text("\(queueCount)")
-                            .font(PSDesignTypography.footnote.weight(.bold))
-                            .foregroundStyle(PSDesignColors.onPrimaryAccent)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(PSDesignColors.primaryAccent, in: Capsule())
-                    }
-                }
-                .foregroundStyle(PSDesignColors.primaryAccent)
-                .padding(.horizontal, PSDesignSpacing.sm + 2)
-                .padding(.vertical, PSDesignSpacing.sm)
-                .background(PSDesignColors.cardBackground, in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Queue, \(queueCount) items")
         }
         .padding(.horizontal, PSDesignSpacing.screenHorizontal)
         .padding(.top, PSDesignSpacing.sm)

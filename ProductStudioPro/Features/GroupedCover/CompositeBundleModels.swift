@@ -8,6 +8,20 @@ struct CompositeLayoutMatrix: Equatable, Codable {
 
     var label: String { "\(rows)×\(columns)" }
 
+    enum Family: String, CaseIterable {
+        case auto = "Auto"
+        case row = "Row"
+        case column = "Column"
+        case grid = "Grid"
+        case freeform = "Freeform"
+    }
+
+    var family: Family {
+        if rows == 1, columns > 1 { return .row }
+        if columns == 1, rows > 1 { return .column }
+        return .grid
+    }
+
     static let presets: [CompositeLayoutMatrix] = [
         CompositeLayoutMatrix(rows: 1, columns: 2),
         CompositeLayoutMatrix(rows: 1, columns: 3),
@@ -44,6 +58,20 @@ struct CompositeLayoutMatrix: Equatable, Codable {
                 if lhs.rows != rhs.rows { return lhs.rows < rhs.rows }
                 return lhs.columns < rhs.columns
             }
+    }
+
+    static func presets(forProductCount count: Int, family: Family) -> [CompositeLayoutMatrix] {
+        let eligible = presets(forProductCount: count)
+        switch family {
+        case .auto, .freeform:
+            return eligible
+        case .row:
+            return eligible.filter { $0.family == .row }
+        case .column:
+            return eligible.filter { $0.family == .column }
+        case .grid:
+            return eligible.filter { $0.family == .grid }
+        }
     }
 
     static func defaultMatrix(forProductCount count: Int) -> CompositeLayoutMatrix {

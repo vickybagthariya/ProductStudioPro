@@ -15,6 +15,7 @@ struct CaptureCameraSection: View {
 
     /// Pre-capture placeholder aspect ratio — slightly wider than tall to conserve vertical space.
     private static let previewAspectRatio: CGFloat = 1.28
+    private static let focusTip = "Step back so the whole product is sharp. Tap focus in the middle."
 
     var body: some View {
         VStack(spacing: isCompact ? PSDesignSpacing.sm : PSDesignSpacing.sm) {
@@ -40,6 +41,14 @@ struct CaptureCameraSection: View {
                 }
                 .frame(maxWidth: .infinity)
             }
+
+            Text(Self.focusTip)
+                .font(PSDesignTypography.caption)
+                .foregroundStyle(PSDesignColors.textSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
+                .accessibilityLabel("Tip: \(Self.focusTip)")
 
             captureActionButton
                 .padding(.vertical, isCompact ? 0 : PSDesignSpacing.xs)

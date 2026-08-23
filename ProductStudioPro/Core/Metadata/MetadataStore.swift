@@ -263,14 +263,16 @@ enum MetadataMigrator {
             lastEditedDate: now
         )
 
-        productMetadata.sku = captured.upc
-        productMetadata.barcode = captured.upc
-        productMetadata.productName = productName
-        if !brandName.isEmpty { productMetadata.brand = brandName }
-        if !marketplace.isEmpty { productMetadata.marketplace = marketplace }
+        // Seed empty identity from the queue item — never clobber user catalog edits.
+        if productMetadata.sku.isEmpty { productMetadata.sku = captured.upc }
+        if productMetadata.barcode.isEmpty { productMetadata.barcode = captured.upc }
+        if productMetadata.productName.isEmpty { productMetadata.productName = productName }
+        if productMetadata.brand.isEmpty, !brandName.isEmpty { productMetadata.brand = brandName }
+        if productMetadata.marketplace.isEmpty, !marketplace.isEmpty {
+            productMetadata.marketplace = marketplace
+        }
         productMetadata.captureDate = captured.capturedAt
         productMetadata.modifiedDate = now
-        productMetadata.lastEditedDate = now
 
         let imageMeta = buildImageMetadata(
             from: captured,
@@ -326,7 +328,6 @@ enum MetadataMigrator {
             || captured.photoFilter != .none
             || captured.adjustAutoEnhance
             || captured.toneAdjustments != .neutral
-            || captured.cutoutBrushMaskData != nil
             || captured.studioShadow.isEnabled
         let hasCrop = captured.rotationDegrees != 0
             || captured.flipHorizontal

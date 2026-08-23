@@ -204,13 +204,26 @@ enum ImageProcessor {
         adjustAutoEnhance: Bool,
         toneAdjustments: ManualToneAdjustments = .neutral,
         applyBrandMark: Bool = true,
-        imageNameText: String? = nil
+        imageNameText: String? = nil,
+        perfInstrument: Bool = false
     ) -> UIImage {
         // Adjust → Tone → Styles: auto-enhance, then manual tone row, then Style blend.
+        #if DEBUG
+        if perfInstrument { CompositePerf.mark("AUTO_ENHANCE") }
+        #endif
         let adjusted = applyAutoEnhanceIfNeeded(image, enabled: adjustAutoEnhance)
+        #if DEBUG
+        if perfInstrument { CompositePerf.mark("TONE") }
+        #endif
         let toned = applyManualToneAdjustments(adjusted, tones: toneAdjustments)
+        #if DEBUG
+        if perfInstrument { CompositePerf.mark("FILTERS") }
+        #endif
         let filtered = applyPhotoExportFilter(toned, filter: photoFilter, intensity: photoFilterIntensity)
         guard applyBrandMark else { return filtered }
+        #if DEBUG
+        if perfInstrument { CompositePerf.mark("BRAND_MARK") }
+        #endif
         return BrandMarkRenderer.applyIfNeeded(filtered, imageNameText: imageNameText)
     }
 
@@ -732,8 +745,6 @@ enum ImageProcessor {
         photoFilterIntensity: Double = 1.0,
         adjustAutoEnhance: Bool = false,
         toneAdjustments: ManualToneAdjustments = .neutral,
-        cutoutFeather: Double = 0.35,
-        cutoutBrushMaskData: Data? = nil,
         studioShadow: SoftSyntheticShadowSettings = .studioDefault,
         applyBrandMark: Bool = true,
         imageNameText: String? = nil,
@@ -770,8 +781,6 @@ enum ImageProcessor {
             subjectRotationDegrees: rotationDegrees,
             flipHorizontal: flipHorizontal,
             flipVertical: flipVertical,
-            cutoutFeather: cutoutFeather,
-            cutoutBrushMaskData: cutoutBrushMaskData,
             studioShadow: resolvedStudioShadow
            ) {
             let polished = polishEnabled ? AIPolishEngine.enhance(bgRemoved, pass: .postComposite) : bgRemoved
@@ -1298,8 +1307,6 @@ enum ImageProcessor {
         photoFilterIntensity: Double = 1.0,
         adjustAutoEnhance: Bool = false,
         toneAdjustments: ManualToneAdjustments = .neutral,
-        cutoutFeather: Double = 0.35,
-        cutoutBrushMaskData: Data? = nil,
         studioShadow: SoftSyntheticShadowSettings = .studioDefault,
         applyBrandMark: Bool = true,
         imageNameText: String? = nil,
@@ -1332,8 +1339,6 @@ enum ImageProcessor {
                         photoFilterIntensity: photoFilterIntensity,
                         adjustAutoEnhance: adjustAutoEnhance,
                         toneAdjustments: toneAdjustments,
-                        cutoutFeather: cutoutFeather,
-                        cutoutBrushMaskData: cutoutBrushMaskData,
                         studioShadow: studioShadow,
                         applyBrandMark: applyBrandMark,
                         imageNameText: imageNameText,
@@ -1358,7 +1363,24 @@ enum ImageProcessor {
         return drawImageOnCanvas(cropped, canvasWidth: canvasWidth, canvasHeight: canvasHeight, fillRatio: fillRatio, strength: strength, backgroundColor: backgroundColor, secondaryBackgroundColor: secondaryBackgroundColor, backgroundStyle: backgroundStyle, gradientColorHexes: gradientColorHexes, backgroundFillSpec: backgroundFillSpec, subjectRotationDegrees: subjectRotationDegrees, flipHorizontal: flipHorizontal, flipVertical: flipVertical, studioShadow: studioShadow)
     }
 
-    private static func drawImageOnCanvas(_ image: UIImage, canvasWidth: Int, canvasHeight: Int, fillRatio: Double, strength: StudioAIStrength, backgroundColor: UIColor, secondaryBackgroundColor: UIColor, backgroundStyle: BackgroundCanvasStyle, gradientColorHexes: [String] = ["#FFFFFF"], backgroundFillSpec: BackgroundFillSpec? = nil, subjectRotationDegrees: Double = 0, flipHorizontal: Bool = false, flipVertical: Bool = false, studioShadow: SoftSyntheticShadowSettings = .studioDefault) -> UIImage {
+    private static func drawImageOnCanvas(
+        _ image: UIImage,
+        canvasWidth: Int,
+        canvasHeight: Int,
+        fillRatio: Double,
+        strength: StudioAIStrength,
+        backgroundColor: UIColor,
+        secondaryBackgroundColor: UIColor,
+        backgroundStyle: BackgroundCanvasStyle,
+        gradientColorHexes: [String] = ["#FFFFFF"],
+        backgroundFillSpec: BackgroundFillSpec? = nil,
+        subjectRotationDegrees: Double = 0,
+        flipHorizontal: Bool = false,
+        flipVertical: Bool = false,
+        studioShadow: SoftSyntheticShadowSettings = .studioDefault,
+        skipFringeScrub: Bool = false,
+        skipSubjectDraw: Bool = false
+    ) -> UIImage {
         let fillSpec = backgroundFillSpec ?? BackgroundFillSpec.fromLegacy(style: backgroundStyle, hexes: gradientColorHexes)
         let bgCap: CGFloat? = fillSpec.fillKind == .image
             ? CGFloat(max(canvasWidth, canvasHeight)) * 1.35
@@ -1377,7 +1399,9 @@ enum ImageProcessor {
             flipHorizontal: flipHorizontal,
             flipVertical: flipVertical,
             studioShadow: studioShadow,
-            maxBackgroundLongEdge: bgCap
+            maxBackgroundLongEdge: bgCap,
+            skipFringeScrub: skipFringeScrub,
+            skipSubjectDraw: skipSubjectDraw
         )
     }
 
@@ -1564,16 +1588,12 @@ enum ImageProcessor {
     static func extractForegroundCutout(
         from image: UIImage,
         mode: PhotoEnhancementMode = .standardClean,
-        strength: StudioAIStrength = .strong,
-        cutoutFeather: Double = 0.35,
-        cutoutBrushMaskData: Data? = nil
+        strength: StudioAIStrength = .strong
     ) -> UIImage? {
         extractForegroundCutoutAndSourceBounds(
             from: image,
             mode: mode,
-            strength: strength,
-            cutoutFeather: cutoutFeather,
-            cutoutBrushMaskData: cutoutBrushMaskData
+            strength: strength
         )?.cutout
     }
 
@@ -1589,6 +1609,8 @@ enum ImageProcessor {
         cutoutCacheLock.lock()
         cutoutCache.removeAll(keepingCapacity: false)
         cutoutCacheOrder.removeAll(keepingCapacity: false)
+        foregroundMaskCache.removeAll(keepingCapacity: false)
+        foregroundMaskCacheOrder.removeAll(keepingCapacity: false)
         cutoutCacheLock.unlock()
     }
 
@@ -1596,14 +1618,11 @@ enum ImageProcessor {
         productID: UUID,
         mode: PhotoEnhancementMode,
         strength: StudioAIStrength,
-        image: UIImage,
-        cutoutFeather: Double,
-        brushMaskBytes: Int
+        image: UIImage
     ) -> String {
         let w = Int(image.size.width.rounded())
         let h = Int(image.size.height.rounded())
-        let featherKey = Int((cutoutFeather * 100).rounded())
-        return "\(productID.uuidString)|\(mode.rawValue)|\(strength.rawValue)|\(w)x\(h)|f\(featherKey)|b\(brushMaskBytes)"
+        return "\(productID.uuidString)|\(mode.rawValue)|\(strength.rawValue)|\(w)x\(h)"
     }
 
     static func invalidateCutoutCache(productID: UUID) {
@@ -1617,6 +1636,62 @@ enum ImageProcessor {
             }
             return false
         }
+        foregroundMaskCacheOrder.removeAll { key in
+            if key.hasPrefix(prefix) {
+                foregroundMaskCache.removeValue(forKey: key)
+                return true
+            }
+            return false
+        }
+    }
+
+    private static var foregroundMaskCache: [String: CIImage] = [:]
+    private static var foregroundMaskCacheOrder: [String] = []
+    private static let foregroundMaskCacheMaxEntries = 12
+
+    private static func foregroundMaskCacheKey(
+        productID: UUID?,
+        image: UIImage,
+        mode: PhotoEnhancementMode,
+        strength: StudioAIStrength
+    ) -> String {
+        let w = Int(normalizedPixelSize(of: image).width.rounded())
+        let h = Int(normalizedPixelSize(of: image).height.rounded())
+        let idPart = productID.map { $0.uuidString } ?? "anon"
+        return "mask|\(idPart)|\(mode.rawValue)|\(strength.rawValue)|\(w)x\(h)"
+    }
+
+    private static func storeForegroundMaskCache(_ mask: CIImage, key: String) {
+        cutoutCacheLock.lock()
+        foregroundMaskCache[key] = mask
+        foregroundMaskCacheOrder.removeAll { $0 == key }
+        foregroundMaskCacheOrder.append(key)
+        while foregroundMaskCacheOrder.count > foregroundMaskCacheMaxEntries {
+            let oldest = foregroundMaskCacheOrder.removeFirst()
+            foregroundMaskCache.removeValue(forKey: oldest)
+        }
+        cutoutCacheLock.unlock()
+    }
+
+    /// Cache-only Vision mask lookup. Never starts a new segmentation pass.
+    static func cachedForegroundMaskCI(
+        productID: UUID?,
+        image: UIImage,
+        mode: PhotoEnhancementMode,
+        strength: StudioAIStrength
+    ) -> CIImage? {
+        let keys = [
+            foregroundMaskCacheKey(productID: productID, image: image, mode: mode, strength: strength),
+            foregroundMaskCacheKey(productID: nil, image: image, mode: mode, strength: strength)
+        ]
+        cutoutCacheLock.lock()
+        defer { cutoutCacheLock.unlock() }
+        for key in keys {
+            if let cached = foregroundMaskCache[key] {
+                return cached
+            }
+        }
+        return nil
     }
 
     /// Cached Vision cutout for export / reuse — avoids re-running mask generation.
@@ -1630,9 +1705,7 @@ enum ImageProcessor {
             productID: product.id,
             mode: mode,
             strength: strength,
-            image: image,
-            cutoutFeather: product.cutoutFeather,
-            brushMaskBytes: product.cutoutBrushMaskData?.count ?? 0
+            image: image
         )
         cutoutCacheLock.lock()
         if let hit = cutoutCache[key] {
@@ -1644,9 +1717,7 @@ enum ImageProcessor {
         guard let raw = extractForegroundCutout(
             from: image,
             mode: mode,
-            strength: strength,
-            cutoutFeather: product.cutoutFeather,
-            cutoutBrushMaskData: product.cutoutBrushMaskData
+            strength: strength
         ) else { return nil }
         let scrubbed = scrubCutoutMatteFringe(raw)
         let final = cropTransparentMargins(scrubbed) ?? scrubbed
@@ -1667,10 +1738,10 @@ enum ImageProcessor {
     static func extractForegroundCutoutAndSourceBounds(
         from image: UIImage,
         mode: PhotoEnhancementMode = .standardClean,
-        strength: StudioAIStrength = .strong,
-        cutoutFeather: Double = 0.35,
-        cutoutBrushMaskData: Data? = nil
+        strength: StudioAIStrength = .strong
     ) -> (cutout: UIImage, sourceBounds: CGRect)? {
+        let cutoutFeather = 0.35
+
         guard #available(iOS 17.0, *) else { return nil }
         guard let cg = normalizedCGImage(image) else {
             reportCutoutFailure("couldn’t read the image")
@@ -1684,25 +1755,16 @@ enum ImageProcessor {
             guard let observation = request.results?.first else { return nil }
             let mask = try observation.generateScaledMaskForImage(forInstances: observation.allInstances, from: handler)
             let ciImage = CIImage(cgImage: cg)
-            var ciMask = smoothMask(
+            let ciMask = smoothMask(
                 CIImage(cvPixelBuffer: mask),
                 mode: mode,
                 strength: strength,
                 feather: cutoutFeather
             ).cropped(to: ciImage.extent)
-            if let brushData = cutoutBrushMaskData,
-               let brushImage = UIImage(data: brushData),
-               let brushCG = normalizedCGImage(brushImage) {
-                let brushCI = CIImage(cgImage: brushCG)
-                let scaledBrush = brushCI.transformed(by: CGAffineTransform(
-                    scaleX: ciImage.extent.width / max(brushCI.extent.width, 1),
-                    y: ciImage.extent.height / max(brushCI.extent.height, 1)
-                )).cropped(to: ciImage.extent)
-                let multiply = CIFilter.multiplyCompositing()
-                multiply.inputImage = ciMask
-                multiply.backgroundImage = scaledBrush
-                ciMask = multiply.outputImage?.cropped(to: ciImage.extent) ?? ciMask
-            }
+            storeForegroundMaskCache(
+                ciMask,
+                key: foregroundMaskCacheKey(productID: nil, image: image, mode: mode, strength: strength)
+            )
             let filter = CIFilter.blendWithMask()
             filter.inputImage = ciImage
             filter.maskImage = ciMask
@@ -1723,13 +1785,367 @@ enum ImageProcessor {
         }
     }
 
-    static func appleSubjectOnWhiteSquare(_ image: UIImage, canvasWidth: Int = 1200, canvasHeight: Int = 1200, fillRatio: Double = 0.95, mode: PhotoEnhancementMode = .standardClean, strength: StudioAIStrength = .strong, backgroundColor: UIColor = .white, secondaryBackgroundColor: UIColor = UIColor(white: 0.94, alpha: 1.0), backgroundStyle: BackgroundCanvasStyle = .solid, gradientColorHexes: [String] = ["#FFFFFF"], backgroundFillSpec: BackgroundFillSpec? = nil, subjectRotationDegrees: Double = 0, flipHorizontal: Bool = false, flipVertical: Bool = false, cutoutFeather: Double = 0.35, cutoutBrushMaskData: Data? = nil, studioShadow: SoftSyntheticShadowSettings = .studioDefault) -> UIImage? {
+    // MARK: - High-resolution export (mask from processing original, foreground from source master)
+
+    /// Vision foreground mask in the analysis image's normalized pixel space.
+    static func extractForegroundMaskCI(
+        from image: UIImage,
+        productID: UUID? = nil,
+        mode: PhotoEnhancementMode = .standardClean,
+        strength: StudioAIStrength = .strong,
+        feather: CGFloat = 0.35
+    ) -> CIImage? {
+        let cacheKey = foregroundMaskCacheKey(productID: productID, image: image, mode: mode, strength: strength)
+        cutoutCacheLock.lock()
+        if let cached = foregroundMaskCache[cacheKey] {
+            cutoutCacheLock.unlock()
+            #if DEBUG
+            ExportPerf.markActive("MASK_ANALYSIS", extra: "cache=hit")
+            #endif
+            return cached
+        }
+        cutoutCacheLock.unlock()
+
+        guard #available(iOS 17.0, *) else { return nil }
+        guard let cg = normalizedCGImage(image) else { return nil }
+        let request = VNGenerateForegroundInstanceMaskRequest()
+        let handler = VNImageRequestHandler(cgImage: cg, options: [:])
+        do {
+            try handler.perform([request])
+            guard let observation = request.results?.first else { return nil }
+            let mask = try observation.generateScaledMaskForImage(forInstances: observation.allInstances, from: handler)
+            let ciImage = CIImage(cgImage: cg)
+            let result = smoothMask(
+                CIImage(cvPixelBuffer: mask),
+                mode: mode,
+                strength: strength,
+                feather: Double(feather)
+            ).cropped(to: ciImage.extent)
+            storeForegroundMaskCache(result, key: cacheKey)
+            #if DEBUG
+            ExportPerf.markActive("MASK_ANALYSIS", extra: "cache=miss vision=1")
+            #endif
+            return result
+        } catch {
+            reportCutoutFailure(error.localizedDescription)
+            return nil
+        }
+    }
+
+    /// Applies a mask generated on `maskSourcePixelSize` to a higher-resolution `image`.
+    static func applyForegroundMask(
+        _ mask: CIImage,
+        maskSourcePixelSize: CGSize,
+        to image: UIImage,
+        mode: PhotoEnhancementMode = .standardClean,
+        strength: StudioAIStrength = .strong
+    ) -> UIImage? {
+        guard let cg = normalizedCGImage(image) else { return nil }
+        let ciImage = CIImage(cgImage: cg)
+        let targetExtent = ciImage.extent
+        let srcW = max(maskSourcePixelSize.width, 1)
+        let srcH = max(maskSourcePixelSize.height, 1)
+        let scaleX = targetExtent.width / srcW
+        let scaleY = targetExtent.height / srcH
+        let scaledMask = mask
+            .transformed(by: CGAffineTransform(scaleX: scaleX, y: scaleY))
+            .cropped(to: targetExtent)
+        let filter = CIFilter.blendWithMask()
+        filter.inputImage = ciImage
+        filter.maskImage = scaledMask
+        filter.backgroundImage = CIImage(color: .clear).cropped(to: targetExtent)
+        guard let output = filter.outputImage,
+              let outCG = sharedCIContext.createCGImage(output, from: output.extent) else {
+            return nil
+        }
+        _ = mode
+        _ = strength
+        return UIImage(cgImage: outCG, scale: 1, orientation: .up)
+    }
+
+    static func highResolutionForegroundCutout(
+        sourceMaster: UIImage,
+        maskAnalysisImage: UIImage,
+        productID: UUID? = nil,
+        mode: PhotoEnhancementMode = .standardClean,
+        strength: StudioAIStrength = .strong,
+        applyFringeScrub: Bool = true
+    ) -> UIImage? {
+        guard let mask = extractForegroundMaskCI(
+            from: maskAnalysisImage,
+            productID: productID,
+            mode: mode,
+            strength: strength
+        ) else {
+            return nil
+        }
+        let analysisSize = normalizedPixelSize(of: maskAnalysisImage)
+        guard var masked = applyForegroundMask(
+            mask,
+            maskSourcePixelSize: analysisSize,
+            to: sourceMaster,
+            mode: mode,
+            strength: strength
+        ) else { return nil }
+        #if DEBUG
+        ExportPerf.markActive("FOREGROUND_EXTRACT")
+        CompositePerf.logAlloc("SOURCE_CUTOUT", masked)
+        #endif
+        if applyFringeScrub {
+            #if DEBUG
+            CompositePerf.mark("CUTOUT_FRINGE_SCRUB")
+            #endif
+            masked = scrubCutoutMatteFringe(masked)
+        }
+        #if DEBUG
+        CompositePerf.mark("CUTOUT_CROP")
+        #endif
+        return cropTransparentMargins(masked) ?? masked
+    }
+
+    /// Long edge for a cutout bitmap scaled to its export canvas placement (includes rotation headroom).
+    static func exportCutoutPlacementLongEdge(
+        cutoutSize: CGSize,
+        canvasWidth: Int,
+        canvasHeight: Int,
+        fillRatio: Double,
+        rotationDegrees: Double
+    ) -> CGFloat {
+        let fitW = CGFloat(canvasWidth) * CGFloat(max(0.30, min(fillRatio, 1.0)))
+        let fitH = CGFloat(canvasHeight) * CGFloat(max(0.30, min(fillRatio, 1.0)))
+        let lw = max(cutoutSize.width, 1)
+        let lh = max(cutoutSize.height, 1)
+        let scale = min(fitW / lw, fitH / lh)
+        var drawW = lw * scale
+        var drawH = lh * scale
+        if abs(rotationDegrees.truncatingRemainder(dividingBy: 180)) > 0.01 {
+            let rad = abs(rotationDegrees) * .pi / 180
+            let cosA = abs(cos(rad))
+            let sinA = abs(sin(rad))
+            let rotW = drawW * cosA + drawH * sinA
+            let rotH = drawW * sinA + drawH * cosA
+            let rotScale = min(fitW / rotW, fitH / rotH, 1.0)
+            drawW *= rotScale
+            drawH *= rotScale
+        }
+        return max(drawW, drawH) * 1.12
+    }
+
+    /// Lanczos downscale preserving alpha — caps cutout before canvas composite.
+    static func scaleCutoutForExportPlacement(_ image: UIImage, maxLongEdge: CGFloat) -> UIImage {
+        downsampleIfNeededForImportPipeline(image, maxLongEdgePixels: max(64, maxLongEdge))
+    }
+
+    static func highResolutionTransparentCutout(
+        sourceMaster: UIImage,
+        maskAnalysisImage: UIImage,
+        productID: UUID? = nil,
+        mode: PhotoEnhancementMode = .standardClean,
+        strength: StudioAIStrength = .strong
+    ) -> UIImage? {
+        highResolutionForegroundCutout(
+            sourceMaster: sourceMaster,
+            maskAnalysisImage: maskAnalysisImage,
+            productID: productID,
+            mode: mode,
+            strength: strength
+        )
+    }
+
+    /// Full export composite from source master using a mask derived from the processing original.
+    static func processHighResolutionExport(
+        sourceMaster: UIImage,
+        maskAnalysisImage: UIImage,
+        productID: UUID? = nil,
+        removeBackground: Bool,
+        canvasWidth: Int,
+        canvasHeight: Int,
+        rotationDegrees: Double = 0,
+        fillRatio: Double,
+        polishEnabled: Bool = true,
+        enhancementMode: PhotoEnhancementMode = .standardClean,
+        studioAIStrength: StudioAIStrength = .strong,
+        backgroundColor: UIColor = .white,
+        secondaryBackgroundColor: UIColor = UIColor(white: 0.94, alpha: 1.0),
+        backgroundStyle: BackgroundCanvasStyle = .solid,
+        gradientColorHexes: [String] = ["#FFFFFF"],
+        backgroundFillSpec: BackgroundFillSpec? = nil,
+        smartColorAccuracy: Bool = true,
+        flipHorizontal: Bool = false,
+        flipVertical: Bool = false,
+        photoFilter: ExportPhotoFilter = .none,
+        photoFilterIntensity: Double = 1.0,
+        adjustAutoEnhance: Bool = false,
+        toneAdjustments: ManualToneAdjustments = .neutral,
+        studioShadow: SoftSyntheticShadowSettings = .studioDefault,
+        applyBrandMark: Bool = true,
+        imageNameText: String? = nil
+    ) -> (image: UIImage, didRemoveBackground: Bool)? {
+        #if DEBUG
+        _ = CompositePerf.begin()
+        let diagnostic = CompositePerf.diagnosticOverrides
+            ?? CompositePerf.diagnosticPreset.map { CompositePerf.overrides(for: $0) }
+        #endif
+
+        let fillSpec = backgroundFillSpec ?? BackgroundFillSpec.fromLegacy(style: backgroundStyle, hexes: gradientColorHexes)
+        #if DEBUG
+        let resolvedPolishEnabled = diagnostic?.polishEnabled ?? polishEnabled
+        let resolvedShadow = diagnostic?.studioShadow ?? (resolvedPolishEnabled ? SoftSyntheticShadowSettings.off : studioShadow)
+        let resolvedPhotoFilter = diagnostic?.photoFilter ?? photoFilter
+        let resolvedAutoEnhance = diagnostic?.adjustAutoEnhance ?? adjustAutoEnhance
+        let resolvedTone = diagnostic?.toneAdjustments ?? toneAdjustments
+        let resolvedBrandMark = diagnostic?.applyBrandMark ?? applyBrandMark
+        let skipSubjectDraw = diagnostic?.skipSubjectDraw ?? false
+        #else
+        let resolvedPolishEnabled = polishEnabled
+        let resolvedShadow = polishEnabled ? SoftSyntheticShadowSettings.off : studioShadow
+        let resolvedPhotoFilter = photoFilter
+        let resolvedAutoEnhance = adjustAutoEnhance
+        let resolvedTone = toneAdjustments
+        let resolvedBrandMark = applyBrandMark
+        let skipSubjectDraw = false
+        #endif
+
+        let polishedSource: UIImage = {
+            guard resolvedPolishEnabled, appliesPreCompositePolishBeforeCutout else { return sourceMaster }
+            return AIPolishEngine.enhance(sourceMaster, pass: .preComposite)
+        }()
+        let layoutFill = effectiveLayoutFillRatio(
+            canvasWidth: canvasWidth,
+            canvasHeight: canvasHeight,
+            imageSize: normalizedPixelSize(of: polishedSource),
+            rotationDegrees: rotationDegrees,
+            baseFill: fillRatio
+        )
+
+        if removeBackground,
+           let rawCutout = highResolutionForegroundCutout(
+               sourceMaster: polishedSource,
+               maskAnalysisImage: maskAnalysisImage,
+               productID: productID,
+               mode: enhancementMode,
+               strength: studioAIStrength,
+               applyFringeScrub: false
+           ) {
+            let cutoutSize = normalizedPixelSize(of: rawCutout)
+            let placementEdge = exportCutoutPlacementLongEdge(
+                cutoutSize: cutoutSize,
+                canvasWidth: canvasWidth,
+                canvasHeight: canvasHeight,
+                fillRatio: layoutFill,
+                rotationDegrees: rotationDegrees
+            )
+            #if DEBUG
+            ExportPerf.markActive("SUBJECT_SCALE")
+            CompositePerf.mark("SUBJECT_SCALE", extra: "targetLongEdge=\(Int(placementEdge.rounded()))")
+            #endif
+            let scaledCutout = scaleCutoutForExportPlacement(rawCutout, maxLongEdge: placementEdge)
+            #if DEBUG
+            CompositePerf.logAlloc("PLACEMENT_CUTOUT", scaledCutout)
+            CompositePerf.mark("CUTOUT_FRINGE_SCRUB")
+            #endif
+            let preparedCutout = scrubCutoutMatteFringe(scaledCutout)
+            #if DEBUG
+            ExportPerf.markActive("COMPOSITE")
+            #endif
+            let composed = drawImageOnCanvas(
+                preparedCutout,
+                canvasWidth: canvasWidth,
+                canvasHeight: canvasHeight,
+                fillRatio: layoutFill,
+                strength: studioAIStrength,
+                backgroundColor: backgroundColor,
+                secondaryBackgroundColor: secondaryBackgroundColor,
+                backgroundStyle: backgroundStyle,
+                gradientColorHexes: gradientColorHexes,
+                backgroundFillSpec: fillSpec,
+                subjectRotationDegrees: rotationDegrees,
+                flipHorizontal: flipHorizontal,
+                flipVertical: flipVertical,
+                studioShadow: resolvedShadow,
+                skipFringeScrub: true,
+                skipSubjectDraw: skipSubjectDraw
+            )
+            #if DEBUG
+            ExportPerf.markActive("POLISH")
+            CompositePerf.mark("POLISH")
+            #endif
+            let polished = resolvedPolishEnabled
+                ? AIPolishEngine.enhance(composed, pass: .postComposite)
+                : composed
+            #if DEBUG
+            ExportPerf.markActive("EFFECTS")
+            CompositePerf.mark("EFFECTS_TUNING")
+            #endif
+            let tuned = finishPhotoExportTuning(
+                polished,
+                photoFilter: resolvedPhotoFilter,
+                photoFilterIntensity: photoFilterIntensity,
+                adjustAutoEnhance: resolvedAutoEnhance,
+                toneAdjustments: resolvedTone,
+                applyBrandMark: resolvedBrandMark,
+                imageNameText: imageNameText,
+                perfInstrument: true
+            )
+            #if DEBUG
+            CompositePerf.finish(extra: "canvas=\(canvasWidth)×\(canvasHeight)")
+            #endif
+            return (tuned, true)
+        }
+
+        #if DEBUG
+        ExportPerf.markActive("COMPOSITE")
+        #endif
+        let squared = whiteSquare(
+            polishedSource,
+            canvasWidth: canvasWidth,
+            canvasHeight: canvasHeight,
+            fillRatio: layoutFill,
+            mode: enhancementMode,
+            strength: studioAIStrength,
+            backgroundColor: backgroundColor,
+            secondaryBackgroundColor: secondaryBackgroundColor,
+            backgroundStyle: backgroundStyle,
+            gradientColorHexes: gradientColorHexes,
+            backgroundFillSpec: fillSpec,
+            subjectRotationDegrees: rotationDegrees,
+            flipHorizontal: flipHorizontal,
+            flipVertical: flipVertical,
+            studioShadow: resolvedShadow
+        )
+        #if DEBUG
+        ExportPerf.markActive("POLISH")
+        CompositePerf.mark("POLISH")
+        #endif
+        let polished = resolvedPolishEnabled
+            ? AIPolishEngine.enhance(squared, pass: .postComposite)
+            : squared
+        #if DEBUG
+        ExportPerf.markActive("EFFECTS")
+        CompositePerf.mark("EFFECTS_TUNING")
+        #endif
+        let tuned = finishPhotoExportTuning(
+            polished,
+            photoFilter: resolvedPhotoFilter,
+            photoFilterIntensity: photoFilterIntensity,
+            adjustAutoEnhance: resolvedAutoEnhance,
+            toneAdjustments: resolvedTone,
+            applyBrandMark: resolvedBrandMark,
+            imageNameText: imageNameText,
+            perfInstrument: true
+        )
+        _ = smartColorAccuracy
+        #if DEBUG
+        CompositePerf.finish(extra: "canvas=\(canvasWidth)×\(canvasHeight) noCutout=1")
+        #endif
+        return (tuned, false)
+    }
+
+    static func appleSubjectOnWhiteSquare(_ image: UIImage, canvasWidth: Int = 1200, canvasHeight: Int = 1200, fillRatio: Double = 0.95, mode: PhotoEnhancementMode = .standardClean, strength: StudioAIStrength = .strong, backgroundColor: UIColor = .white, secondaryBackgroundColor: UIColor = UIColor(white: 0.94, alpha: 1.0), backgroundStyle: BackgroundCanvasStyle = .solid, gradientColorHexes: [String] = ["#FFFFFF"], backgroundFillSpec: BackgroundFillSpec? = nil, subjectRotationDegrees: Double = 0, flipHorizontal: Bool = false, flipVertical: Bool = false, studioShadow: SoftSyntheticShadowSettings = .studioDefault) -> UIImage? {
         guard let subject = extractForegroundCutout(
             from: image,
             mode: mode,
-            strength: strength,
-            cutoutFeather: cutoutFeather,
-            cutoutBrushMaskData: cutoutBrushMaskData
+            strength: strength
         ) else { return nil }
         return subjectOnWhiteSquare(subject, canvasWidth: canvasWidth, canvasHeight: canvasHeight, fillRatio: fillRatio, mode: mode, strength: strength, backgroundColor: backgroundColor, secondaryBackgroundColor: secondaryBackgroundColor, backgroundStyle: backgroundStyle, gradientColorHexes: gradientColorHexes, backgroundFillSpec: backgroundFillSpec, subjectRotationDegrees: subjectRotationDegrees, flipHorizontal: flipHorizontal, flipVertical: flipVertical, studioShadow: studioShadow)
     }
