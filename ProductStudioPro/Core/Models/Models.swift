@@ -1659,6 +1659,7 @@ final class CaptureSessionStore: ObservableObject {
         static let preferredCameraSettingsJSON = "preferredCameraSettingsJSON"
         static let batchAutoOpenCamera = "batchAutoOpenCamera"
         static let hasBatchAutoOpenPreference = "hasBatchAutoOpenPreference"
+        static let cameraEngine = "cameraEnginePreference"
         static let hasCompletedFirstLaunch = "hasCompletedFirstLaunch"
         static let resetBackgroundToWhiteOnLaunch = "resetBackgroundToWhiteOnLaunch"
         static let studioPreset = "studioPreset"
@@ -2040,6 +2041,8 @@ final class CaptureSessionStore: ObservableObject {
     @Published var currentImage: UIImage?
     /// Full-resolution picker image retained until queue insert (not decoded after disk persist).
     var pendingSourceMasterImage: UIImage?
+    /// Camera Foundation JPEG bytes for the pending still. Distinct from the 3072 processing raster.
+    var pendingSourceMasterData: Data?
     @Published var currentUPC: String = ""
     @Published var captureMode: CaptureMode = .batch
 
@@ -2073,6 +2076,22 @@ final class CaptureSessionStore: ObservableObject {
 
     /// Camera settings preserved across captures within the current Batch Mode visit.
     @Published var batchCameraSettings: CameraSessionSettings = CaptureSessionStore.loadPreferredCameraSettings()
+
+    @Published var cameraEngine: CameraEnginePreference = {
+        let raw = UserDefaults.standard.string(forKey: DefaultsKey.cameraEngine) ?? CameraEnginePreference.cameraFoundation.rawValue
+        return CameraEnginePreference(rawValue: raw) ?? .cameraFoundation
+    }() {
+        didSet { UserDefaults.standard.set(cameraEngine.rawValue, forKey: DefaultsKey.cameraEngine) }
+    }
+
+    var usesCameraFoundation: Bool {
+        cameraEngine == .cameraFoundation
+    }
+
+    /// Gate 4A name — Camera Foundation now covers Batch and Multi-Angle as well.
+    var usesCameraFoundationForSingleCapture: Bool {
+        usesCameraFoundation
+    }
 
     @Published var batchAutoOpenCamera: Bool = UserDefaults.standard.bool(forKey: DefaultsKey.batchAutoOpenCamera)
 
@@ -2210,6 +2229,7 @@ final class CaptureSessionStore: ObservableObject {
         let ordinal: Int
         let image: UIImage
         let sourceMasterImage: UIImage?
+        let sourceMasterData: Data?
         let analysisID: UUID?
         let captureRevision: Int
         var qualitySnapshot: CaptureQualitySnapshot?
@@ -2220,6 +2240,7 @@ final class CaptureSessionStore: ObservableObject {
             ordinal: Int,
             image: UIImage,
             sourceMasterImage: UIImage? = nil,
+            sourceMasterData: Data? = nil,
             analysisID: UUID? = nil,
             captureRevision: Int = 0,
             qualitySnapshot: CaptureQualitySnapshot? = nil
@@ -2229,6 +2250,7 @@ final class CaptureSessionStore: ObservableObject {
             self.ordinal = ordinal
             self.image = image
             self.sourceMasterImage = sourceMasterImage
+            self.sourceMasterData = sourceMasterData
             self.analysisID = analysisID
             self.captureRevision = captureRevision
             self.qualitySnapshot = qualitySnapshot
@@ -3140,7 +3162,7 @@ final class CaptureSessionStore: ObservableObject {
 
     func resetCurrent(keepMultiAngleIdentifier: Bool = false) {
         currentImage = nil
-        pendingSourceMasterImage = nil
+        clearPendingSourceMaster()
         currentUPC = ""
         if !keepMultiAngleIdentifier { currentMultiAngleIdentifier = "" }
         selectedAngle = multiAngleEnabled ? currentCaptureAngle : .none
@@ -3149,7 +3171,7 @@ final class CaptureSessionStore: ObservableObject {
 
     func startNextProduct() {
         currentImage = nil
-        pendingSourceMasterImage = nil
+        clearPendingSourceMaster()
         currentUPC = ""
         currentMultiAngleIdentifier = ""
         currentAngleIndex = 0
@@ -3175,12 +3197,13 @@ final class CaptureSessionStore: ObservableObject {
                 ordinal: ordinal,
                 image: image,
                 sourceMasterImage: pendingSourceMasterImage,
+                sourceMasterData: pendingSourceMasterData,
                 analysisID: pendingCaptureAnalysisID,
                 captureRevision: pendingCaptureRevision,
                 qualitySnapshot: pendingCaptureQuality
             )
         )
-        pendingSourceMasterImage = nil
+        clearPendingSourceMaster()
         currentImage = nil
         clearPendingCaptureQuality()
         if currentAngleIndex < activeAngles.count - 1 {
@@ -3203,6 +3226,7 @@ final class CaptureSessionStore: ObservableObject {
         guard multiAngleEnabled, let last = pendingMultiAngleCaptures.popLast() else { return }
         currentImage = last.image
         pendingSourceMasterImage = last.sourceMasterImage
+        pendingSourceMasterData = last.sourceMasterData
         currentAngleIndex = max(0, last.ordinal - 1)
         selectedAngle = currentCaptureAngle
         pendingCaptureAnalysisID = last.analysisID
@@ -3251,6 +3275,11 @@ final class CaptureSessionStore: ObservableObject {
             snapshot = snapshot.withUserChoseUseAnyway(true)
             pendingMultiAngleCaptures[idx].qualitySnapshot = snapshot
         }
+    }
+
+    private func clearPendingSourceMaster() {
+        pendingSourceMasterImage = nil
+        pendingSourceMasterData = nil
     }
 
     private func clearPendingCaptureQuality() {
@@ -3410,7 +3439,9 @@ final class CaptureSessionStore: ObservableObject {
             itemAngle: multiAngleEnabled ? currentCaptureAngle : .none,
             multiAngleIdentifier: currentMultiAngleIdentifier,
             enhancementMode: photoEnhancementMode,
-            studioAIStrength: studioAIStrength
+            studioAIStrength: studioAIStrength,
+            sourceMasterImage: pendingSourceMasterImage,
+            sourceMasterData: pendingSourceMasterData
         ) != nil
     }
 
@@ -3425,7 +3456,8 @@ final class CaptureSessionStore: ObservableObject {
 
         currentImage = nil
         let pickerSourceMaster = pendingSourceMasterImage
-        pendingSourceMasterImage = nil
+        let pickerSourceMasterData = pendingSourceMasterData
+        clearPendingSourceMaster()
 
         var identifier = currentUPC.trimmingCharacters(in: .whitespacesAndNewlines)
         if imageNamingMode == .scannedUPC || imageNamingMode == .manualInput {
@@ -3499,7 +3531,8 @@ final class CaptureSessionStore: ObservableObject {
             multiAngleIdentifier: capturedMultiID,
             enhancementMode: mode,
             studioAIStrength: strength,
-            sourceMasterImage: pickerSourceMaster
+            sourceMasterImage: pickerSourceMaster,
+            sourceMasterData: pickerSourceMasterData
         )
         return QueueInsertResult(success: productID != nil, productID: productID)
     }
@@ -3516,11 +3549,11 @@ final class CaptureSessionStore: ObservableObject {
             processingOriginal: processingOriginal
         )
         let sourceDims: (width: Int, height: Int)? = {
+            if let data = resolved.data, let dims = ImageAssetPipeline.pixelDimensions(from: data) {
+                return dims
+            }
             if let image = resolved.profileSource ?? sourceMasterImage {
                 return ImageAssetPipeline.pixelDimensions(of: image)
-            }
-            if let data = resolved.data {
-                return ImageAssetPipeline.pixelDimensions(from: data)
             }
             return nil
         }()
@@ -3804,7 +3837,8 @@ final class CaptureSessionStore: ObservableObject {
                 itemAngle: shot.angle,
                 multiAngleIdentifier: identifier,
                 multiAngleOrdinal: shot.ordinal,
-                sourceMasterImage: shot.sourceMasterImage
+                sourceMasterImage: shot.sourceMasterImage,
+                sourceMasterData: shot.sourceMasterData
             )
             if firstID == nil { firstID = id }
         }

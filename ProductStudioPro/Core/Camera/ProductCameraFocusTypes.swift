@@ -1,4 +1,3 @@
-#if DEBUG
 import AVFoundation
 import CoreMedia
 import Foundation
@@ -396,6 +395,79 @@ struct ProductCameraAdaptiveSubjectTarget: Equatable, Sendable {
     var previewPoint: CGPoint
     var devicePoint: CGPoint
     var generation: UInt64
+}
+
+/// Adaptive sequence stage labels used by Lab diagnostics and production Best-Single.
+enum ProductCameraAdaptiveBracketStage: String, Equatable, Sendable {
+    case idle
+    case findingFocus
+    case lockingBaseline
+    case settlingBaseline
+    case lockingExposure
+    case capturing
+    case analyzing
+    case movingFocus
+    case settlingProbe
+    case selectingBest
+    case restoring
+    case completed
+    case cancelled
+}
+
+struct ProductCameraAdaptiveBracketProgress: Equatable, Sendable {
+    var isActive: Bool
+    var stage: ProductCameraAdaptiveBracketStage
+    var capturedCount: Int
+    var plannedCount: Int
+    var progress: Double
+    var statusText: String
+
+    static let idle = ProductCameraAdaptiveBracketProgress(
+        isActive: false,
+        stage: .idle,
+        capturedCount: 0,
+        plannedCount: 0,
+        progress: 0,
+        statusText: ""
+    )
+
+    static func status(for stage: ProductCameraAdaptiveBracketStage, captured: Int, planned: Int) -> String {
+        switch stage {
+        case .idle:
+            return ""
+        case .findingFocus, .lockingBaseline, .settlingBaseline, .lockingExposure:
+            return "Finding focus…"
+        case .capturing, .movingFocus, .settlingProbe:
+            let total = max(planned, 1)
+            return "Capturing \(min(captured + 1, total)) of \(total)…"
+        case .analyzing:
+            return "Checking focus planes…"
+        case .selectingBest, .restoring, .completed:
+            return "Best frame selected"
+        case .cancelled:
+            return "Adaptive cancelled"
+        }
+    }
+
+    static func progressValue(stage: ProductCameraAdaptiveBracketStage, captured: Int, planned: Int) -> Double {
+        switch stage {
+        case .idle:
+            return 0
+        case .findingFocus, .lockingBaseline, .settlingBaseline, .lockingExposure:
+            return 0.08
+        case .movingFocus, .settlingProbe, .capturing:
+            let total = max(Double(planned), 1)
+            return min(0.82, 0.12 + (Double(captured) / total) * 0.70)
+        case .analyzing:
+            return 0.90
+        case .selectingBest, .restoring:
+            return 0.96
+        case .completed:
+            return 1
+        case .cancelled:
+            return Double(captured) / max(Double(planned), 1)
+        }
+    }
 }
 
 struct ProductCameraLabControls: Equatable, Sendable {
@@ -900,4 +972,3 @@ enum ProductCameraManualDecision: Equatable {
     case unavailable
     case rejected(String)
 }
-#endif

@@ -89,6 +89,14 @@
 		CAMF0060000000000000001 /* ProductCaptureService.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0060000000000000002 /* ProductCaptureService.swift */; };
 		CAMF0070000000000000001 /* ProductCameraFoundationModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0070000000000000002 /* ProductCameraFoundationModel.swift */; };
 		CAMF0080000000000000001 /* ProductCameraPreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0080000000000000002 /* ProductCameraPreviewView.swift */; };
+		CAMF0800000000000000001 /* CameraEnginePreference.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0800000000000000002 /* CameraEnginePreference.swift */; };
+		CAMF0810000000000000001 /* ProductCameraSingleCaptureController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0810000000000000002 /* ProductCameraSingleCaptureController.swift */; };
+		CAMF0820000000000000001 /* ProductCameraCaptureView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0820000000000000002 /* ProductCameraCaptureView.swift */; };
+		CAMF0830000000000000001 /* ProductCameraProductionKernelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0830000000000000002 /* ProductCameraProductionKernelTests.swift */; };
+		CAMF0840000000000000001 /* ProductionCameraRouting.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0840000000000000002 /* ProductionCameraRouting.swift */; };
+		CAMF0850000000000000001 /* ProductCameraAdaptiveBestSingleCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0850000000000000002 /* ProductCameraAdaptiveBestSingleCoordinator.swift */; };
+		CAMF0860000000000000001 /* ProductCameraRearDeviceAudit.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0860000000000000002 /* ProductCameraRearDeviceAudit.swift */; };
+		CAMF0870000000000000001 /* ProductCameraRearPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0870000000000000002 /* ProductCameraRearPolicy.swift */; };
 		CAMF0090000000000000001 /* ProductCameraFoundationLabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF0090000000000000002 /* ProductCameraFoundationLabView.swift */; };
 		CAMF00A0000000000000001 /* ProductCameraLifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF00A0000000000000002 /* ProductCameraLifecycleTests.swift */; };
 		CAMF00B0000000000000001 /* ProductCameraFoundationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAMF00B0000000000000002 /* ProductCameraFoundationTests.swift */; };
@@ -312,6 +320,14 @@
 		CAMF0060000000000000002 /* ProductCaptureService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCaptureService.swift; sourceTree = "<group>"; };
 		CAMF0070000000000000002 /* ProductCameraFoundationModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFoundationModel.swift; sourceTree = "<group>"; };
 		CAMF0080000000000000002 /* ProductCameraPreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraPreviewView.swift; sourceTree = "<group>"; };
+		CAMF0800000000000000002 /* CameraEnginePreference.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraEnginePreference.swift; sourceTree = "<group>"; };
+		CAMF0810000000000000002 /* ProductCameraSingleCaptureController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraSingleCaptureController.swift; sourceTree = "<group>"; };
+		CAMF0820000000000000002 /* ProductCameraCaptureView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraCaptureView.swift; sourceTree = "<group>"; };
+		CAMF0830000000000000002 /* ProductCameraProductionKernelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraProductionKernelTests.swift; sourceTree = "<group>"; };
+		CAMF0840000000000000002 /* ProductionCameraRouting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductionCameraRouting.swift; sourceTree = "<group>"; };
+		CAMF0850000000000000002 /* ProductCameraAdaptiveBestSingleCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraAdaptiveBestSingleCoordinator.swift; sourceTree = "<group>"; };
+		CAMF0860000000000000002 /* ProductCameraRearDeviceAudit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraRearDeviceAudit.swift; sourceTree = "<group>"; };
+		CAMF0870000000000000002 /* ProductCameraRearPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraRearPolicy.swift; sourceTree = "<group>"; };
 		CAMF0090000000000000002 /* ProductCameraFoundationLabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFoundationLabView.swift; sourceTree = "<group>"; };
 		CAMF00A0000000000000002 /* ProductCameraLifecycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraLifecycleTests.swift; sourceTree = "<group>"; };
 		CAMF00B0000000000000002 /* ProductCameraFoundationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductCameraFoundationTests.swift; sourceTree = "<group>"; };
@@ -523,6 +539,7 @@
 		AA0000310000000000000002 /* Core */ = {
 			isa = PBXGroup;
 			children = (
+				CAMF1000000000000000002 /* Camera */,
 				AA0000320000000000000002 /* Models */,
 				AA0000B800000000000002 /* Metadata */,
 				AA00009C0000000000000002 /* Polish */,
@@ -566,13 +583,17 @@
 			path = Debug;
 			sourceTree = "<group>";
 		};
-		CAMF0000000000000000002 /* CameraFoundation */ = {
+		CAMF1000000000000000002 /* Camera */ = {
 			isa = PBXGroup;
 			children = (
+				CAMF0800000000000000002 /* CameraEnginePreference.swift */,
+				CAMF0840000000000000002 /* ProductionCameraRouting.swift */,
+				CAMF0850000000000000002 /* ProductCameraAdaptiveBestSingleCoordinator.swift */,
+				CAMF0860000000000000002 /* ProductCameraRearDeviceAudit.swift */,
+				CAMF0870000000000000002 /* ProductCameraRearPolicy.swift */,
 				CAMF0010000000000000002 /* ProductCameraLifecycle.swift */,
 				CAMF0020000000000000002 /* ProductCameraFoundationTelemetry.swift */,
 				CAMF0030000000000000002 /* ProductCameraFoundationImageIO.swift */,
-				CAMF0040000000000000002 /* ProductCameraFoundationStore.swift */,
 				CAMF0050000000000000002 /* ProductPhotoCapture.swift */,
 				CAMF0060000000000000002 /* ProductCaptureService.swift */,
 				CAMF00C0000000000000002 /* ProductCaptureSessionCoordinator.swift */,
@@ -580,6 +601,16 @@
 				CAMF0200000000000000002 /* ProductCameraFocusTypes.swift */,
 				CAMF0210000000000000002 /* ProductCameraSettleCoordinator.swift */,
 				CAMF0220000000000000002 /* ProductCameraFocusSession.swift */,
+				CAMF0080000000000000002 /* ProductCameraPreviewView.swift */,
+				CAMF0810000000000000002 /* ProductCameraSingleCaptureController.swift */,
+			);
+			path = Camera;
+			sourceTree = "<group>";
+		};
+		CAMF0000000000000000002 /* CameraFoundation */ = {
+			isa = PBXGroup;
+			children = (
+				CAMF0040000000000000002 /* ProductCameraFoundationStore.swift */,
 				CAMF0230000000000000002 /* ProductCameraFocusPlaneStore.swift */,
 				CAMF0270000000000000002 /* ProductCameraFoundationDocumentExport.swift */,
 				CAMF0300000000000000002 /* ProductCameraBracketTypes.swift */,
@@ -605,7 +636,6 @@
 				CAMF0630000000000000002 /* ProductCameraFusionQualityEvaluator.swift */,
 				CAMF0600000000000000002 /* ProductCameraFusionSubjectMask.swift */,
 				CAMF0070000000000000002 /* ProductCameraFoundationModel.swift */,
-				CAMF0080000000000000002 /* ProductCameraPreviewView.swift */,
 			);
 			path = CameraFoundation;
 			sourceTree = "<group>";
@@ -793,6 +823,7 @@
 				CAP000060000000000000002 /* CapturePreviewSupport.swift */,
 				CAP000070000000000000002 /* CaptureSoftPhotoWarning.swift */,
 				DD62493125D7416BA838D6FF /* CameraCaptureView.swift */,
+				CAMF0820000000000000002 /* ProductCameraCaptureView.swift */,
 				AA0000420000000000000002 /* CameraSessionSettings.swift */,
 				4E15C3847D2D44C5B2ABD0DD /* BarcodeScannerView.swift */,
 			);
@@ -958,6 +989,7 @@
 				AA00011A0000000000000002 /* CaptureSubjectDetailAnalyzerTests.swift */,
 				CAMF00A0000000000000002 /* ProductCameraLifecycleTests.swift */,
 				CAMF00B0000000000000002 /* ProductCameraFoundationTests.swift */,
+				CAMF0830000000000000002 /* ProductCameraProductionKernelTests.swift */,
 				CAMF00D0000000000000002 /* ProductCaptureSessionCoordinatorTests.swift */,
 				CAMF00F0000000000000002 /* ProductCameraRunReconcilerTests.swift */,
 				CAMF0240000000000000002 /* ProductCameraFocusTests.swift */,
@@ -1226,6 +1258,13 @@
 				CAP000060000000000000001 /* CapturePreviewSupport.swift in Sources */,
 				CAP000070000000000000001 /* CaptureSoftPhotoWarning.swift in Sources */,
 				EFCCD88D1FF9489AA34BFAA9 /* CameraCaptureView.swift in Sources */,
+				CAMF0800000000000000001 /* CameraEnginePreference.swift in Sources */,
+				CAMF0840000000000000001 /* ProductionCameraRouting.swift in Sources */,
+				CAMF0850000000000000001 /* ProductCameraAdaptiveBestSingleCoordinator.swift in Sources */,
+				CAMF0860000000000000001 /* ProductCameraRearDeviceAudit.swift in Sources */,
+				CAMF0870000000000000001 /* ProductCameraRearPolicy.swift in Sources */,
+				CAMF0810000000000000001 /* ProductCameraSingleCaptureController.swift in Sources */,
+				CAMF0820000000000000001 /* ProductCameraCaptureView.swift in Sources */,
 				AA0000420000000000000001 /* CameraSessionSettings.swift in Sources */,
 				267C7A0832E64CFCB7FD4AC4 /* BarcodeScannerView.swift in Sources */,
 				70FE87AC6880496AAC3DD03C /* QueueView.swift in Sources */,
@@ -1279,6 +1318,7 @@
 				AA00011A0000000000000001 /* CaptureSubjectDetailAnalyzerTests.swift in Sources */,
 				CAMF00A0000000000000001 /* ProductCameraLifecycleTests.swift in Sources */,
 				CAMF00B0000000000000001 /* ProductCameraFoundationTests.swift in Sources */,
+				CAMF0830000000000000001 /* ProductCameraProductionKernelTests.swift in Sources */,
 				CAMF00D0000000000000001 /* ProductCaptureSessionCoordinatorTests.swift in Sources */,
 				CAMF00F0000000000000001 /* ProductCameraRunReconcilerTests.swift in Sources */,
 				CAMF0240000000000000001 /* ProductCameraFocusTests.swift in Sources */,

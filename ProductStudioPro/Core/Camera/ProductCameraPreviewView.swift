@@ -1,4 +1,3 @@
-#if DEBUG
 import AVFoundation
 import SwiftUI
 import UIKit
@@ -94,4 +93,3 @@ struct ProductCameraPreviewView: UIViewRepresentable {
         }
     }
 }
-#endif

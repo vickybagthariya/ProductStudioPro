@@ -1,4 +1,3 @@
-#if DEBUG
 import Darwin
 import Foundation
 import os.signpost
@@ -8,27 +7,15 @@ enum ProductCameraFoundationTelemetry {
     static let signpostLog = OSLog(subsystem: "com.productstudiopro.debug", category: "CameraFoundation")
 
     static func log(_ event: String, _ fields: String = "") {
-        if fields.isEmpty {
-            NSLog("[CameraFoundation] %@", event)
-        } else {
-            NSLog("[CameraFoundation] %@ %@", event, fields)
-        }
+        emit("[CameraFoundation]", event, fields)
     }
 
     static func logFocus(_ event: String, _ fields: String = "") {
-        if fields.isEmpty {
-            NSLog("[CameraFoundationFocus] %@", event)
-        } else {
-            NSLog("[CameraFoundationFocus] %@ %@", event, fields)
-        }
+        emit("[CameraFoundationFocus]", event, fields)
     }
 
     static func logExposure(_ event: String, _ fields: String = "") {
-        if fields.isEmpty {
-            NSLog("[CameraFoundationExposure] %@", event)
-        } else {
-            NSLog("[CameraFoundationExposure] %@ %@", event, fields)
-        }
+        emit("[CameraFoundationExposure]", event, fields)
     }
 
     static func logShare(_ event: String, _ fields: String = "") {
@@ -36,56 +23,49 @@ enum ProductCameraFoundationTelemetry {
     }
 
     static func logExport(_ event: String, _ fields: String = "") {
-        if fields.isEmpty {
-            NSLog("[CameraFoundationExport] %@", event)
-        } else {
-            NSLog("[CameraFoundationExport] %@ %@", event, fields)
-        }
+        emit("[CameraFoundationExport]", event, fields)
     }
 
     static func logUI(_ event: String, _ fields: String = "") {
-        if fields.isEmpty {
-            NSLog("[CameraFoundationUI] %@", event)
-        } else {
-            NSLog("[CameraFoundationUI] %@ %@", event, fields)
-        }
+        emit("[CameraFoundationUI]", event, fields)
     }
 
     static func logBracket(_ event: String, _ fields: String = "") {
-        if fields.isEmpty {
-            NSLog("[CameraFoundationBracket] %@", event)
-        } else {
-            NSLog("[CameraFoundationBracket] %@ %@", event, fields)
-        }
+        emit("[CameraFoundationBracket]", event, fields)
     }
 
     static func logFusion(_ event: String, _ fields: String = "") {
-        if fields.isEmpty {
-            NSLog("[CameraFoundationFusion] %@", event)
-        } else {
-            NSLog("[CameraFoundationFusion] %@ %@", event, fields)
-        }
+        emit("[CameraFoundationFusion]", event, fields)
     }
 
     static func logFusionMemory(_ event: String, _ fields: String = "") {
+#if DEBUG
         NSLog(
             "[CameraFoundationFusion] MEMORY %@ residentMB=%.1f %@",
             event,
             observedResidentMegabytes(),
             fields
         )
+#else
+        _ = (event, fields)
+#endif
     }
 
     static func logBracketMemory(_ event: String, _ fields: String = "") {
+#if DEBUG
         NSLog(
             "[CameraFoundationBracket] MEMORY %@ residentMB=%.1f %@",
             event,
             observedResidentMegabytes(),
             fields
         )
+#else
+        _ = (event, fields)
+#endif
     }
 
     static func logMemory(_ event: String, _ fields: String = "") {
+#if DEBUG
         let observed = observedResidentMegabytes()
         let available = availableMegabytes()
         NSLog(
@@ -95,10 +75,17 @@ enum ProductCameraFoundationTelemetry {
             available,
             fields
         )
+#else
+        _ = (event, fields)
+#endif
     }
 
     static func logPerf(_ event: String, elapsedMs: Int, _ fields: String = "") {
+#if DEBUG
         NSLog("[CameraFoundationPerf] %@ elapsedMs=%d %@", event, elapsedMs, fields)
+#else
+        _ = (event, elapsedMs, fields)
+#endif
     }
 
     static func threadCategory(sessionQueue: DispatchQueue? = nil) -> String {
@@ -130,5 +117,16 @@ enum ProductCameraFoundationTelemetry {
     static func availableMegabytes() -> Double {
         Double(os_proc_available_memory()) / (1024 * 1024)
     }
-}
+
+    private static func emit(_ prefix: String, _ event: String, _ fields: String) {
+#if DEBUG
+        if fields.isEmpty {
+            NSLog("%@ %@", prefix, event)
+        } else {
+            NSLog("%@ %@ %@", prefix, event, fields)
+        }
+#else
+        _ = (prefix, event, fields)
 #endif
+    }
+}

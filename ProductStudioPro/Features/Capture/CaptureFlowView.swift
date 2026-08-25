@@ -193,27 +193,8 @@ struct CaptureFlowView: View {
             }
         }
         .fullScreenCover(isPresented: $showNativeCamera) {
-            CameraCaptureView(
-                settings: activeCameraSettings,
-                batchProductNumber: activeMode == .batch ? session.nextSequence : nil,
-                showsDoneBatch: false,
-                vibrateOnShutter: session.vibrateEnabled,
-                beepOnShutter: session.beepEnabled,
-                onSettingsCaptured: { settings in
-                    rememberCameraSettings(settings)
-                },
-                onCapture: { image in
-                    showNativeCamera = false
-                    handleCameraCapture(image)
-                },
-                onCancel: {
-                    showNativeCamera = false
-                    instruction = batchContinuousPaused
-                        ? "Batch capture paused. Tap Capture when ready."
-                        : "Capture cancelled. Tap Capture when ready."
-                }
-            )
-            .ignoresSafeArea()
+            captureCameraCover
+                .ignoresSafeArea()
         }
         .onChange(of: showNativeCamera) { _, isOpen in
             if !isOpen { runPendingAfterCameraAction() }
@@ -520,6 +501,80 @@ struct CaptureFlowView: View {
         activeMode == .batch ? session.batchCameraSettings : session.preferredCameraSettings
     }
 
+    private var usesProductionCameraFoundation: Bool {
+        ProductionCameraRouting.usesCameraFoundationCover(engine: session.cameraEngine)
+    }
+
+    private var productionCameraSessionPolicy: ProductCameraSessionPolicy {
+        ProductionCameraRouting.sessionPolicy(
+            engine: session.cameraEngine,
+            multiAngleEnabled: session.multiAngleEnabled
+        )
+    }
+
+    private var cameraContextCaption: String? {
+        if session.multiAngleEnabled {
+            let total = max(session.activeAngles.count, 1)
+            let current = min(session.currentAngleIndex + 1, total)
+            return "\(session.currentAngleLabel) · \(current)/\(total)"
+        }
+        if activeMode == .batch {
+            return "Product #\(session.nextSequence)"
+        }
+        return nil
+    }
+
+    @ViewBuilder
+    private var captureCameraCover: some View {
+        if usesProductionCameraFoundation {
+            ProductCameraCaptureView(
+                vibrateOnShutter: session.vibrateEnabled,
+                beepOnShutter: session.beepEnabled,
+                sessionPolicy: productionCameraSessionPolicy,
+                contextCaption: cameraContextCaption,
+                onCapture: { image, encodedData in
+                    let dismiss = ProductionCameraRouting.shouldDismissCoverAfterCapture(
+                        sessionPolicy: productionCameraSessionPolicy,
+                        multiAngleEnabled: session.multiAngleEnabled,
+                        bufferedCount: session.pendingMultiAngleCaptures.count,
+                        totalAngles: session.activeAngles.count
+                    )
+                    if dismiss {
+                        showNativeCamera = false
+                    }
+                    handleCameraCapture(image, source: .cameraFoundation, sourceMasterData: encodedData)
+                },
+                onCancel: {
+                    showNativeCamera = false
+                    instruction = batchContinuousPaused
+                        ? "Batch capture paused. Tap Capture when ready."
+                        : "Capture cancelled. Tap Capture when ready."
+                }
+            )
+        } else {
+            CameraCaptureView(
+                settings: activeCameraSettings,
+                batchProductNumber: activeMode == .batch ? session.nextSequence : nil,
+                showsDoneBatch: false,
+                vibrateOnShutter: session.vibrateEnabled,
+                beepOnShutter: session.beepEnabled,
+                onSettingsCaptured: { settings in
+                    rememberCameraSettings(settings)
+                },
+                onCapture: { image in
+                    showNativeCamera = false
+                    handleCameraCapture(image, source: .systemCamera)
+                },
+                onCancel: {
+                    showNativeCamera = false
+                    instruction = batchContinuousPaused
+                        ? "Batch capture paused. Tap Capture when ready."
+                        : "Capture cancelled. Tap Capture when ready."
+                }
+            )
+        }
+    }
+
     private func rememberCameraSettings(_ settings: CameraSessionSettings) {
         if activeMode == .batch {
             session.rememberBatchCameraSettings(from: settings)
@@ -579,15 +634,20 @@ struct CaptureFlowView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
-    private func handleCameraCapture(_ image: UIImage) {
+    private func handleCameraCapture(
+        _ image: UIImage,
+        source: CaptureQualitySource = .systemCamera,
+        sourceMasterData: Data? = nil
+    ) {
         session.pendingSourceMasterImage = image
+        session.pendingSourceMasterData = sourceMasterData
         let capped = ImageProcessor.downsampleIfNeededForImportPipeline(
             image,
             maxLongEdgePixels: ImageProcessingLimits.cameraOriginalMaxLongEdge
         )
         session.beginPendingCaptureQualityAnalysis(
             analysisImage: capped,
-            source: .systemCamera
+            source: source
         )
         #if DEBUG
         let captureID = CaptureForensics.recordPickerOriginal(
@@ -610,11 +670,12 @@ struct CaptureFlowView: View {
         session.currentImage = capped
         pendingAfterCameraWorkItem?.cancel()
         let work = DispatchWorkItem {
-            guard !showNativeCamera, activeOverlay == nil else { return }
+            guard activeOverlay == nil else { return }
             handlePhotoCaptured()
         }
         pendingAfterCameraWorkItem = work
-        if !showNativeCamera { work.perform() }
+        work.perform()
+        pendingAfterCameraWorkItem = nil
     }
 
     private func runPendingAfterCameraAction() {
@@ -909,7 +970,9 @@ struct CaptureFlowView: View {
                     try? await Task.sleep(nanoseconds: 600_000_000)
                     await MainActor.run {
                         withAnimation { showAddedToast = false }
-                        if shouldOfferContinuousCapture { scheduleAutoOpenCameraAfterQualityCheck() }
+                        if shouldOfferContinuousCapture, !showNativeCamera {
+                            scheduleAutoOpenCameraAfterQualityCheck()
+                        }
                     }
                 }
             } else {

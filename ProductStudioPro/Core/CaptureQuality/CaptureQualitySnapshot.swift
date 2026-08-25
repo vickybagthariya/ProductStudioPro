@@ -2,6 +2,7 @@ import Foundation
 
 enum CaptureQualitySource: String, Codable, Equatable {
     case systemCamera
+    case cameraFoundation
     case queueReplace
     case previewReplace
 }

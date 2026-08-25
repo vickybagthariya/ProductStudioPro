@@ -2,32 +2,6 @@
 import Foundation
 import UIKit
 
-protocol ProductCameraAdaptiveBracketActing: AnyObject {
-    func currentSnapshot() -> ProductCameraSettleSnapshot
-    func restoreContinuousAutofocus(point: CGPoint)
-    func lockFocus(position: Float, token: UInt64, completion: @escaping (UInt64, Float) -> Void) -> Bool
-    func lockExposureWhiteBalance() -> ProductCameraExposureLockSnapshot?
-    func restoreNormalDeviceModes(
-        sequenceID: UUID,
-        reason: ProductCameraAdaptiveRestoreReason
-    ) -> ProductCameraAdaptiveRestoreOutcome
-    func consumeAdaptiveTapArm()
-    func peekAdaptiveSubjectTarget() -> ProductCameraAdaptiveSubjectTarget?
-    func consumeAdaptiveSubjectTarget(reason: String, sequenceID: UUID)
-    func startSettle(
-        trigger: String,
-        policy: ProductCameraSettlePolicy,
-        completion: @escaping (ProductCameraSettleOutcome) -> Void
-    ) -> UInt64
-    func cancelSettle(reason: String)
-    func requestPhoto(completion: @escaping (Result<ProductEncodedPhoto, ProductPhotoCaptureError>) -> Void)
-    var canCapture: Bool { get }
-    var isAppActive: Bool { get }
-    var isClosed: Bool { get }
-    var isInterrupted: Bool { get }
-    var canRestoreDeviceModes: Bool { get }
-}
-
 protocol ProductCameraAdaptiveBracketObserving: AnyObject {
     func adaptiveBracketDidUpdate(_ progress: ProductCameraAdaptiveBracketProgress)
     func adaptiveBracketDidFinish(_ result: ProductCameraAdaptiveBracketUIResult, thumbnail: UIImage?)

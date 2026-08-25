@@ -1,4 +1,3 @@
-#if DEBUG
 import Foundation
 
 /// Authoritative Gate 1 camera-foundation lifecycle. Pure logic — no AVFoundation.
@@ -372,4 +371,3 @@ struct ProductCameraLifecycle: Equatable {
         }
     }
 }
-#endif

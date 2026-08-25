@@ -1,4 +1,3 @@
-#if DEBUG
 import CoreGraphics
 import CoreImage
 import Foundation
@@ -502,4 +501,3 @@ enum ProductCameraBracketAnalyzer {
         return metrics.productRegionScore * 0.6 + metrics.tileMedian * 0.4
     }
 }
-#endif

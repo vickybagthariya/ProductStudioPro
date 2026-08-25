@@ -1,4 +1,3 @@
-#if DEBUG
 import Foundation
 
 /// Plans Adaptive probes in `AVCaptureDevice.lensPosition` space.
@@ -318,4 +317,3 @@ enum ProductCameraBracketPlanner {
         return "noGain"
     }
 }
-#endif

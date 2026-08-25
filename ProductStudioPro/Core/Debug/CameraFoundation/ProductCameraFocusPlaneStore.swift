@@ -144,9 +144,6 @@ enum ProductCameraFocusPlaneStore {
             )
             records.append(record)
             try persistIndex(records)
-            if records.count == maxCount {
-                ProductCameraFoundationTelemetry.logMemory("AFTER_SIX_COMPARISON_CAPTURES", "count=\(records.count)")
-            }
             return records
         }
     }

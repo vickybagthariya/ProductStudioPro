@@ -1,7 +1,27 @@
-#if DEBUG
 import Foundation
 import ImageIO
 import UIKit
+
+struct ProductCameraSourceImage: Equatable {
+    var image: UIImage
+    var encodedByteCount: Int
+    var encodedPixelWidth: Int
+    var encodedPixelHeight: Int
+    var jpegOrientation: CGImagePropertyOrientation?
+
+    var pixelSize: CGSize {
+        CGSize(width: encodedPixelWidth, height: encodedPixelHeight)
+    }
+
+    static func == (lhs: ProductCameraSourceImage, rhs: ProductCameraSourceImage) -> Bool {
+        lhs.encodedByteCount == rhs.encodedByteCount
+            && lhs.encodedPixelWidth == rhs.encodedPixelWidth
+            && lhs.encodedPixelHeight == rhs.encodedPixelHeight
+            && lhs.jpegOrientation == rhs.jpegOrientation
+            && lhs.image.size == rhs.image.size
+            && lhs.image.imageOrientation == rhs.image.imageOrientation
+    }
+}
 
 enum ProductCameraFoundationImageIO {
     static let thumbnailMaxLongEdge = 512
@@ -12,6 +32,24 @@ enum ProductCameraFoundationImageIO {
         var pixelWidth: Int
         var pixelHeight: Int
         var byteCount: Int
+    }
+
+    /// Production source contract: `UIImage` with EXIF orientation applied.
+    /// No extra rotation, mirror, or resize is applied here.
+    static func sourceImage(from data: Data) -> UIImage? {
+        UIImage(data: data)
+    }
+
+    static func sourceImageContract(from data: Data) -> ProductCameraSourceImage? {
+        guard let image = sourceImage(from: data) else { return nil }
+        let info = encodedInfo(from: data)
+        return ProductCameraSourceImage(
+            image: image,
+            encodedByteCount: data.count,
+            encodedPixelWidth: info?.pixelWidth ?? Int(image.size.width * image.scale),
+            encodedPixelHeight: info?.pixelHeight ?? Int(image.size.height * image.scale),
+            jpegOrientation: jpegOrientation(from: data)
+        )
     }
 
     /// Reads encoded pixel size without a full-resolution decode.
@@ -123,4 +161,3 @@ enum ProductCameraFoundationImageIO {
         return dest as Data
     }
 }
-#endif

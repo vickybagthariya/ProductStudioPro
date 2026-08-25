@@ -1,4 +1,3 @@
-#if DEBUG
 import Foundation
 
 enum ProductCameraReconcileAction: String, Equatable {
@@ -273,4 +272,3 @@ final class ProductCameraRunEngine {
         return attempt
     }
 }
-#endif

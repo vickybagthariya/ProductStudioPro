@@ -6,6 +6,7 @@ struct SettingsView: View {
     #if DEBUG
     @State private var showCaptureQualityCompare = false
     @State private var showCameraFoundationLab = false
+    @AppStorage(ProductCameraRearPolicy.defaultsKey) private var cameraRearPolicyRaw = ProductCameraRearPolicy.automatic.rawValue
     #endif
 
     var body: some View {
@@ -34,7 +35,15 @@ struct SettingsView: View {
                     }
                 }
                 .tint(DS.ColorToken.accent)
-                DSHelperText(BatchAutoOpenCameraPreference.automatic.settingsDescription + " Uses the system camera; flash and front/back settings are remembered between batch captures.")
+                DSHelperText(BatchAutoOpenCameraPreference.automatic.settingsDescription + " When System Camera is selected, flash and front/back settings are remembered between batch captures.")
+                DSDivider()
+                Picker("Camera Engine", selection: $session.cameraEngine) {
+                    ForEach(CameraEnginePreference.allCases) { engine in
+                        Text(engine.title).tag(engine)
+                    }
+                }
+                .tint(DS.ColorToken.accent)
+                DSHelperText(session.cameraEngine.settingsDescription)
             }
 
             // 2. Naming
@@ -343,7 +352,7 @@ struct SettingsView: View {
 
     private var debugCameraFoundationSection: some View {
         DSSectionCard(title: "DEBUG — Product Camera Foundation Lab", icon: "camera.aperture") {
-            DSHelperText("Gate 3A adaptive focus-bracket diagnostics. Does not replace the production system camera. Close waits for session stop.")
+            DSHelperText("DEBUG Adaptive/Fusion lab. Uses the same production Camera Foundation kernel as Single Capture. Close waits for session stop.")
             Button {
                 showCameraFoundationLab = true
             } label: {
@@ -351,10 +360,25 @@ struct SettingsView: View {
             }
             .buttonStyle(SecondaryButtonStyle())
             .frame(maxWidth: .infinity)
+            DSDivider()
+            Picker("DEBUG rear camera override", selection: cameraRearPolicyBinding) {
+                ForEach(ProductCameraRearPolicy.allCases) { policy in
+                    Text(policy.title).tag(policy)
+                }
+            }
+            .tint(DS.ColorToken.accent)
+            DSHelperText("Leave on Production Automatic. Force Wide Only is a regression override. Release always uses Production Automatic, regardless of this setting.")
         }
         .fullScreenCover(isPresented: $showCameraFoundationLab) {
             ProductCameraFoundationLabView()
         }
+    }
+
+    private var cameraRearPolicyBinding: Binding<ProductCameraRearPolicy> {
+        Binding(
+            get: { ProductCameraRearPolicy.fromStored(cameraRearPolicyRaw) },
+            set: { cameraRearPolicyRaw = $0.rawValue }
+        )
     }
     #endif
 }

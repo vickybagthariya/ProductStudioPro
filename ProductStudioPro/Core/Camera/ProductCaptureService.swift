@@ -1,4 +1,3 @@
-#if DEBUG
 import AVFoundation
 import Foundation
 import UIKit
@@ -16,12 +15,51 @@ protocol ProductCaptureServiceObserving: AnyObject {
     func captureServiceDidUpdateControls(_ controls: ProductCameraLabControls)
     func captureServiceDidShowFocusReticle(normalizedPoint: CGPoint)
     func captureServiceDidUpdateFocusPlanes(_ items: [ProductCameraFocusPlaneItem])
+    func captureServiceDidFailStill(_ message: String)
+    func captureServiceDidUpdateRearDeviceSummary(_ text: String)
+#if DEBUG
     func captureServiceDidFinishAdaptiveBracket(_ result: ProductCameraAdaptiveBracketUIResult)
     func captureServiceDidFinishAdaptiveDiagnostics(sequenceID: UUID)
     func captureServiceDidMarkAdaptiveExportable(sequenceID: UUID)
+#endif
 }
 
 extension ProductCaptureServiceObserving {
+    func captureServiceDidProduceThumbnail(_ image: UIImage, captureID: UUID, elapsedMs: Int) {
+        _ = (image, captureID, elapsedMs)
+    }
+
+    func captureServiceDidUpdateStatus(_ text: String) {
+        _ = text
+    }
+
+    func captureServiceDidReceiveMemoryWarning() {}
+
+    func captureServiceDidUpdateControls(_ controls: ProductCameraLabControls) {
+        _ = controls
+    }
+
+    func captureServiceDidShowFocusReticle(normalizedPoint: CGPoint) {
+        _ = normalizedPoint
+    }
+
+    func captureServiceDidUpdateFocusPlanes(_ items: [ProductCameraFocusPlaneItem]) {
+        _ = items
+    }
+
+    func captureServiceDidFailStill(_ message: String) {
+        _ = message
+    }
+
+    func captureServiceDidUpdateRearDeviceSummary(_ text: String) {
+        _ = text
+    }
+
+#if DEBUG
+    func captureServiceDidFinishAdaptiveBracket(_ result: ProductCameraAdaptiveBracketUIResult) {
+        _ = result
+    }
+
     func captureServiceDidFinishAdaptiveDiagnostics(sequenceID: UUID) {
         _ = sequenceID
     }
@@ -29,6 +67,7 @@ extension ProductCaptureServiceObserving {
     func captureServiceDidMarkAdaptiveExportable(sequenceID: UUID) {
         _ = sequenceID
     }
+#endif
 }
 
 /// Sole owner of the Gate 1 `AVCaptureSession`. All session mutations run on `sessionQueue`.
@@ -64,24 +103,52 @@ final class ProductCaptureService: @unchecked Sendable {
     private var pendingLayerPoint: CGPoint?
     private var manualTimeoutWork: DispatchWorkItem?
     private var subjectAreaDevice: AVCaptureDevice?
-    let adaptiveCoordinator = ProductCameraAdaptiveBracketCoordinator()
+    let bestSingleCoordinator = ProductCameraAdaptiveBestSingleCoordinator()
     private var bracketPhotoCompletions: [UUID: (Result<ProductEncodedPhoto, ProductPhotoCaptureError>) -> Void] = [:]
     private var adaptiveDeviceIdentifier = "unknown"
+    private var rearSelection = ProductCameraRearSelection(
+        policy: .automatic,
+        deviceType: .builtInWideAngleCamera,
+        reason: "unset",
+        closeFocusVirtualUnavailable: false,
+        enablesAutoConstituentSwitching: false
+    )
+    private var rearZoomMapping = ProductCameraVirtualZoomMapping(
+        videoZoomFactor: 1,
+        wideEquivalentVideoZoomFactor: 1,
+        minZoom: 1,
+        maxZoom: 1,
+        switchOverFactors: [],
+        displayMultiplier: nil,
+        displayZoomFactor: 1,
+        mappingReason: "unset"
+    )
+    private var constituentObservation: NSKeyValueObservation?
+    private var lastReportedConstituent: String?
+#if DEBUG
+    let adaptiveCoordinator = ProductCameraAdaptiveBracketCoordinator()
+#endif
 
     init(observer: ProductCaptureServiceObserving) {
         self.observer = observer
         self.coordinator = ProductCaptureSessionCoordinator(session: captureSession, sessionQueue: sessionQueue)
         self.deviceAdapter = ProductCameraDeviceAdapter(sessionQueue: sessionQueue)
         self.settleCoordinator = ProductCameraSettleCoordinator(queue: sessionQueue)
+        bestSingleCoordinator.actor = self
+        bestSingleCoordinator.onComplete = { [weak self] result in
+            self?.handleProductionBestSingle(result)
+        }
+#if DEBUG
         adaptiveCoordinator.actor = self
         adaptiveCoordinator.observer = self
         adaptiveCoordinator.hopToSessionQueue = { [sessionQueue] work in
             sessionQueue.async(execute: work)
         }
+#endif
     }
 
     deinit {
-        adaptiveCoordinator.cancel(reason: ProductCameraAdaptiveBracketCancelReason.serviceDeinit.rawValue, retainWritten: false)
+        cancelAdaptiveResearch(reason: "serviceDeinit")
         ProductCameraFoundationTelemetry.log(
             "SERVICE_DEINIT",
             "activeDelegates=\(activeCaptures.count) state=\(lifecycle.state.rawValue)"
@@ -90,9 +157,15 @@ final class ProductCaptureService: @unchecked Sendable {
             ProductCameraFoundationTelemetry.log("SERVICE_DEINIT", "WARNING session_still_running")
         }
         NotificationCenter.default.removeObserver(self)
+        constituentObservation?.invalidate()
+        constituentObservation = nil
     }
 
     var previewSession: AVCaptureSession { captureSession }
+
+    func start() {
+        startLab()
+    }
 
     func startLab() {
         sessionQueue.async { [weak self] in
@@ -103,6 +176,13 @@ final class ProductCaptureService: @unchecked Sendable {
     func captureStill() {
         sessionQueue.async { [weak self] in
             self?.requestShutterOnSessionQueue()
+        }
+    }
+
+    /// Parked production Adaptive Best-Single. Ordinary shutter uses `captureStill()`.
+    func captureAdaptiveBestSingle() {
+        sessionQueue.async { [weak self] in
+            self?.beginProductionAdaptiveBestSingleOnSessionQueue()
         }
     }
 
@@ -161,10 +241,16 @@ final class ProductCaptureService: @unchecked Sendable {
         }
     }
 
+#if DEBUG
     func selectAdaptiveMode() {
         sessionQueue.async { [weak self] in
             self?.selectAdaptiveModeOnSessionQueue()
         }
+    }
+#endif
+
+    func stop(detachPreviewOnMain: @escaping @MainActor () -> Void) async {
+        await stopLab(detachPreviewOnMain: detachPreviewOnMain)
     }
 
     func stopLab(detachPreviewOnMain: @escaping @MainActor () -> Void) async {
@@ -263,6 +349,8 @@ final class ProductCaptureService: @unchecked Sendable {
             return
         }
         apply(.configureBegin)
+        let configureStarted = CFAbsoluteTimeGetCurrent()
+        ProductCameraFoundationTelemetry.logMemory("CONFIGURE_BEGIN")
         ProductCameraFoundationTelemetry.log("CONFIGURE_BEGIN", "thread=\(threadCategory()) reason=\(reason)")
         let signpostID = OSSignpostID(log: ProductCameraFoundationTelemetry.signpostLog)
         os_signpost(.begin, log: ProductCameraFoundationTelemetry.signpostLog, name: "configure", signpostID: signpostID)
@@ -280,24 +368,49 @@ final class ProductCaptureService: @unchecked Sendable {
                 device = nil
             }
             captureSession.sessionPreset = .photo
-            guard let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) else {
+            let policy = ProductCameraRearPolicy.resolved
+            let inventory = ProductCameraRearDeviceAudit.inspect()
+            var selection = ProductCameraRearDeviceSelector.select(
+                policy: policy,
+                capabilities: ProductCameraRearCapabilitySet.from(records: inventory)
+            )
+            var camera: AVCaptureDevice?
+            for type in ProductCameraRearDeviceSelector.openCandidates(for: selection) {
+                guard let next = AVCaptureDevice.default(type, for: .video, position: .back) else { continue }
+                do {
+                    let deviceInput = try AVCaptureDeviceInput(device: next)
+                    guard captureSession.canAddInput(deviceInput) else {
+                        ProductCameraFoundationTelemetry.log(
+                            "REAR_DEVICE_OPEN_FAILED",
+                            "type=\(type.rawValue) error=cannot_add_input"
+                        )
+                        continue
+                    }
+                    captureSession.addInput(deviceInput)
+                    input = deviceInput
+                    camera = next
+                    if type != selection.deviceType {
+                        selection = ProductCameraRearDeviceSelector.adoptOpenedDevice(
+                            requested: selection,
+                            opened: type
+                        )
+                    }
+                    break
+                } catch {
+                    ProductCameraFoundationTelemetry.log(
+                        "REAR_DEVICE_OPEN_FAILED",
+                        "type=\(type.rawValue) error=\(error.localizedDescription)"
+                    )
+                    continue
+                }
+            }
+            guard let camera else {
                 configureError = "no_rear_wide"
                 return
             }
-            do {
-                let deviceInput = try AVCaptureDeviceInput(device: camera)
-                guard captureSession.canAddInput(deviceInput) else {
-                    configureError = "cannot_add_input"
-                    return
-                }
-                captureSession.addInput(deviceInput)
-                input = deviceInput
-                device = camera
-                configuredDevice = camera
-            } catch {
-                configureError = error.localizedDescription
-                return
-            }
+            device = camera
+            configuredDevice = camera
+            rearSelection = selection
 
             let output = AVCapturePhotoOutput()
             guard captureSession.canAddOutput(output) else {
@@ -306,16 +419,16 @@ final class ProductCaptureService: @unchecked Sendable {
             }
             captureSession.addOutput(output)
             output.maxPhotoQualityPrioritization = .quality
-            output.isLivePhotoCaptureEnabled = false
+            output.isLivePhotoCaptureEnabled = ProductCameraStillSafety.livePhotoEnabled
             if output.isDepthDataDeliverySupported {
-                output.isDepthDataDeliveryEnabled = false
+                output.isDepthDataDeliveryEnabled = ProductCameraStillSafety.depthDataDeliveryEnabled
             }
             if output.isPortraitEffectsMatteDeliverySupported {
-                output.isPortraitEffectsMatteDeliveryEnabled = false
+                output.isPortraitEffectsMatteDeliveryEnabled = ProductCameraStillSafety.portraitEffectsMatteEnabled
             }
             if #available(iOS 14.3, *) {
                 if output.isVirtualDeviceConstituentPhotoDeliverySupported {
-                    output.isVirtualDeviceConstituentPhotoDeliveryEnabled = false
+                    output.isVirtualDeviceConstituentPhotoDeliveryEnabled = ProductCameraStillSafety.constituentPhotoDeliveryEnabled
                 }
             }
             let supported = camera.activeFormat.supportedMaxPhotoDimensions
@@ -343,10 +456,29 @@ final class ProductCaptureService: @unchecked Sendable {
             adaptiveDeviceIdentifier = configuredDevice.uniqueID
         }
         let maxPhoto = "\(selectedPhotoDimensions.width)x\(selectedPhotoDimensions.height)"
+        let configureMs = Int(((CFAbsoluteTimeGetCurrent() - configureStarted) * 1000).rounded())
         ProductCameraFoundationTelemetry.log(
             "CONFIGURE_END",
-            "device=\(configuredDevice?.localizedName ?? "unknown") preset=photo maxPhoto=\(maxPhoto)"
+            "type=\(configuredDevice?.deviceType.rawValue ?? "none") virtual=\(configuredDevice?.isVirtualDevice == true) maxPhoto=\(maxPhoto) elapsedMs=\(configureMs)"
         )
+        ProductCameraFoundationTelemetry.logMemory("CONFIGURE_END", "elapsedMs=\(configureMs)")
+        if let configuredOutput {
+            let constituentPhotos: Bool
+            if #available(iOS 14.3, *) {
+                constituentPhotos = configuredOutput.isVirtualDeviceConstituentPhotoDeliveryEnabled
+            } else {
+                constituentPhotos = false
+            }
+            if configuredOutput.isLivePhotoCaptureEnabled
+                || configuredOutput.isDepthDataDeliveryEnabled
+                || configuredOutput.isPortraitEffectsMatteDeliveryEnabled
+                || constituentPhotos {
+                ProductCameraFoundationTelemetry.log(
+                    "STILL_SAFETY",
+                    "unexpected=true livePhoto=\(configuredOutput.isLivePhotoCaptureEnabled) depth=\(configuredOutput.isDepthDataDeliveryEnabled) portraitMatte=\(configuredOutput.isPortraitEffectsMatteDeliveryEnabled) constituentPhotos=\(constituentPhotos)"
+                )
+            }
+        }
         apply(.configureSucceeded)
 
         if lifecycle.closeRequested {
@@ -453,7 +585,7 @@ final class ProductCaptureService: @unchecked Sendable {
                 ProductCameraFoundationTelemetry.logMemory("SESSION_RUNNING")
                 notifyStatus("Running — rear wide 1×")
                 publishPreviewReady()
-                adaptiveCoordinator.resumeDeferredRestoreIfNeeded()
+                resumeAdaptiveResearchIfNeeded()
             } else {
                 runIntent.sessionIsInterrupted = captureSession.isInterrupted
                 if captureSession.isInterrupted || runIntent.isSessionInterrupted {
@@ -477,7 +609,7 @@ final class ProductCaptureService: @unchecked Sendable {
                 "lifecycle=\(lifecycle.state.rawValue) actualRunning=\(captureSession.isRunning) reason=\(reason)"
             )
             publishPreviewReady()
-            adaptiveCoordinator.resumeDeferredRestoreIfNeeded()
+            resumeAdaptiveResearchIfNeeded()
         }
     }
 
@@ -504,7 +636,8 @@ final class ProductCaptureService: @unchecked Sendable {
         runIntent.wantsCameraOpen = false
         uiCleanupOnMain = detachPreviewOnMain
         cancelPendingFocusWork(reason: "close")
-        adaptiveCoordinator.cancel(reason: ProductCameraAdaptiveBracketCancelReason.close.rawValue, retainWritten: false)
+        cancelAdaptiveResearch(reason: "close")
+        stopConstituentObservation()
         focusSession.handleClose()
         deviceAdapter.invalidate()
         let outcome = apply(.closeRequested)
@@ -541,6 +674,7 @@ final class ProductCaptureService: @unchecked Sendable {
         }
         guard !isStoppingSession else { return }
         isStoppingSession = true
+        stopConstituentObservation()
         removeSubjectAreaObserver()
         let cleanup = uiCleanupOnMain
         uiCleanupOnMain = nil
@@ -600,7 +734,12 @@ final class ProductCaptureService: @unchecked Sendable {
             publishControls()
             startSettle(purpose: .shutter)
         case .beginAdaptive:
+#if DEBUG
             beginAdaptiveOnSessionQueue()
+#else
+            ProductCameraFoundationTelemetry.log("CAPTURE_BEGIN", "rejected reason=adaptive_not_in_production")
+            publishControls()
+#endif
         }
     }
 
@@ -637,13 +776,11 @@ final class ProductCaptureService: @unchecked Sendable {
         }
         activeCaptures[capture.id] = capture
         captureDiagnostics[capture.id] = diagnostics
-        let readyLens = focusSession.tapReadyLensPosition ?? snapshot.lensPosition
-        let tapDelta = focusSession.lastTapLensDelta
+        let constituent = device.map { ProductCameraRearDeviceTelemetry.constituentName(for: $0) } ?? "none"
         ProductCameraFoundationTelemetry.log(
             "CAPTURE_BEGIN",
-            "id=\(capture.id.uuidString) activeDelegates=\(activeCaptures.count) mode=\(diagnostics.captureMode.rawValue) settleResult=\(lastSettleForCapture.rawValue) settleElapsedMs=\(focusSession.lastSettleElapsedMs) settleStableMs=\(focusSession.lastSettleStableMs) lensPosition=\(ProductCameraFocusMath.formatLens(snapshot.lensPosition)) focusMode=\(snapshot.focusMode) aeLockRequested=\(focusSession.isAEWBLocked) actualExposureMode=\(snapshot.exposureMode) actualWhiteBalanceMode=\(snapshot.whiteBalanceMode) iso=\(snapshot.iso) exposureMs=\(String(format: "%.3f", snapshot.exposureMs)) whiteBalanceGains=(\(String(format: "%.3f", snapshot.whiteBalanceRed)),\(String(format: "%.3f", snapshot.whiteBalanceGreen)),\(String(format: "%.3f", snapshot.whiteBalanceBlue))) exposureBias=\(snapshot.exposureBias) tapGeneration=\(focusSession.pendingTapConsumeGeneration) tapReadyLensPosition=\(ProductCameraFocusMath.formatLens(readyLens)) captureLensPosition=\(ProductCameraFocusMath.formatLens(snapshot.lensPosition)) tapLensDelta=\(ProductCameraFocusMath.formatLens(tapDelta))"
+            "id=\(capture.id.uuidString) delegates=\(activeCaptures.count) settle=\(lastSettleForCapture.rawValue) constituent=\(constituent) videoZoom=\(device.map { String(format: "%.2f", $0.videoZoomFactor) } ?? "n/a") lens=\(ProductCameraFocusMath.formatLens(snapshot.lensPosition))"
         )
-        logCloseFocusObservation(snapshot)
         notifyStatus("Capturing…")
         publishControls()
         photoOutput.capturePhoto(with: settings, delegate: capture)
@@ -651,10 +788,9 @@ final class ProductCaptureService: @unchecked Sendable {
 
     private func finishCapture(id: UUID, result: Result<ProductEncodedPhoto, ProductPhotoCaptureError>) {
         activeCaptures[id] = nil
-        ProductCameraFoundationTelemetry.log("ACTIVE_CAPTURE_REMOVED", "id=\(id.uuidString)")
         ProductCameraFoundationTelemetry.log(
             "CAPTURE_RELEASED",
-            "id=\(id.uuidString) activeDelegates=\(activeCaptures.count)"
+            "id=\(id.uuidString) delegates=\(activeCaptures.count)"
         )
         apply(.captureFinished)
         if let bracketCompletion = bracketPhotoCompletions.removeValue(forKey: id) {
@@ -678,25 +814,17 @@ final class ProductCaptureService: @unchecked Sendable {
                 next.encodedPixelWidth = stored.pixelWidth
                 next.encodedPixelHeight = stored.pixelHeight
                 next.encodedByteSize = stored.data.count
+#if DEBUG
                 next.sha256 = ProductCameraFocusHash.sha256Hex(stored.data)
+#endif
                 enriched = next
             }
             stored.diagnostics = enriched
             publishEncoded(stored)
             makeThumbnail(from: stored)
-            do {
-                try ProductCameraFoundationStore.replaceLatest(with: stored.data)
-                if let enriched {
-                    let records = try ProductCameraFocusPlaneStore.append(
-                        data: stored.data,
-                        diagnostics: enriched,
-                        photo: stored
-                    )
-                    publishFocusPlanes(records)
-                }
-            } catch {
-                ProductCameraFoundationTelemetry.log("STORE", "replace_failed=\(error.localizedDescription)")
-            }
+#if DEBUG
+            persistLabCaptureArtifacts(stored: stored, diagnostics: enriched)
+#endif
             notifyStatus("Captured \(stored.pixelWidth)×\(stored.pixelHeight)")
         case .failure(let error):
             notifyStatus("Capture failed: \(error)")
@@ -770,6 +898,7 @@ final class ProductCaptureService: @unchecked Sendable {
         let plan = ProductCameraFocusMath.initialConfigurationPlan(from: capabilities)
         focusSession.recordMutationQueue(threadCategory())
         _ = deviceAdapter.applyInitialConfiguration(plan)
+        applyRearPolicyOptics(camera)
         ProductCameraFoundationTelemetry.logFocus(
             "SMOOTH_AF",
             "supported=\(plan.smoothAFSupported) enabled=\(plan.enableSmoothAF) reason=still_capture"
@@ -942,7 +1071,6 @@ final class ProductCaptureService: @unchecked Sendable {
             "MANUAL_END",
             "requested=\(ProductCameraFocusMath.formatLens(requested)) actual=\(ProductCameraFocusMath.formatLens(actual)) elapsedMs=\(elapsed) result=\(result.rawValue)"
         )
-        logCloseFocusObservation(deviceAdapter.snapshot)
         if result != .cancelled {
             notifyStatus("Manual focus \(result.rawValue)")
         }
@@ -958,6 +1086,7 @@ final class ProductCaptureService: @unchecked Sendable {
         publishControls()
     }
 
+#if DEBUG
     private func selectAdaptiveModeOnSessionQueue() {
         guard canMutateDevice() else { return }
         settleCoordinator.cancel(reason: "adaptive")
@@ -991,6 +1120,76 @@ final class ProductCaptureService: @unchecked Sendable {
             deviceIdentifier: adaptiveDeviceIdentifier,
             deviceType: "builtInWideAngleCamera"
         )
+    }
+#endif
+
+    private func beginProductionAdaptiveBestSingleOnSessionQueue() {
+        guard canMutateDevice(),
+              captureSession.isRunning,
+              lifecycle.state == .running,
+              !captureSession.isInterrupted,
+              runIntent.isAppActive
+        else {
+            ProductCameraFoundationTelemetry.log(
+                "PRODUCTION_ADAPTIVE_BEGIN",
+                "rejected reason=session_not_ready state=\(lifecycle.state.rawValue)"
+            )
+            notifyProductionBestSingleFailed("session_not_ready")
+            return
+        }
+        if bestSingleCoordinator.isActive {
+            return
+        }
+#if DEBUG
+        if adaptiveCoordinator.isActive {
+            ProductCameraFoundationTelemetry.log("PRODUCTION_ADAPTIVE_BEGIN", "rejected reason=lab_adaptive_active")
+            notifyProductionBestSingleFailed("lab_adaptive_active")
+            return
+        }
+#endif
+        notifyStatus("Capturing…")
+        publishControls()
+        let tapArmed = focusSession.isTapArmed
+        let tapLens = focusSession.tapReadyLensPosition
+        let point = focusSession.lastTapPoint ?? CGPoint(x: 0.5, y: 0.5)
+        let started = bestSingleCoordinator.begin(
+            tapArmed: tapArmed,
+            tapLensPosition: tapLens,
+            focusPoint: point,
+            deviceIdentifier: adaptiveDeviceIdentifier,
+            deviceType: "builtInWideAngleCamera"
+        )
+        if !started {
+            notifyProductionBestSingleFailed("already_active")
+        }
+    }
+
+    private func handleProductionBestSingle(_ result: Result<ProductEncodedPhoto, ProductPhotoCaptureError>) {
+        switch result {
+        case .success(let photo):
+            ProductCameraFoundationTelemetry.logBracket(
+                "PRODUCTION_BEST_SINGLE",
+                "id=\(photo.id.uuidString) pixels=\(photo.pixelWidth)x\(photo.pixelHeight) bytes=\(photo.data.count) reason=\(bestSingleCoordinator.lastCommittedReason) retainedJPEG=\(bestSingleCoordinator.testingRetainedJPEGCount)"
+            )
+            publishEncoded(photo)
+        case .failure(let error):
+            notifyProductionBestSingleFailed(String(describing: error))
+        }
+        publishControls()
+        if lifecycle.closeRequested || !stopWaiters.isEmpty {
+            finishTeardownOnSessionQueue()
+        } else {
+            reconcileRunningState(reason: "adaptive_best_single_finished")
+        }
+    }
+
+    private func notifyProductionBestSingleFailed(_ reason: String) {
+        ProductCameraFoundationTelemetry.log("PRODUCTION_ADAPTIVE_FAILED", "reason=\(reason)")
+        notifyStatus("Capture failed")
+        let observer = self.observer
+        DispatchQueue.main.async {
+            observer?.captureServiceDidFailStill(reason)
+        }
     }
 
     private func restoreAutoFocusOnSessionQueue() {
@@ -1057,7 +1256,6 @@ final class ProductCaptureService: @unchecked Sendable {
             } else {
                 notifyStatus("Running — rear wide 1×")
             }
-            logCloseFocusObservation(outcome.snapshot)
             publishControls()
         case .lock:
             if outcome.result != .cancelled, canMutateDevice() {
@@ -1077,15 +1275,74 @@ final class ProductCaptureService: @unchecked Sendable {
         settleCoordinator.cancel(reason: reason)
     }
 
-    private func logCloseFocusObservation(_ snapshot: ProductCameraSettleSnapshot) {
-        let possible = ProductCameraFocusMath.possibleNearLimit(
-            lensPosition: snapshot.lensPosition,
-            isAdjustingFocus: snapshot.isAdjustingFocus
+    private func applyRearPolicyOptics(_ camera: AVCaptureDevice) {
+        rearZoomMapping = ProductCameraVirtualZoomMapper.mapping(for: camera)
+        _ = deviceAdapter.applyRearDeviceOptics(
+            zoomFactor: CGFloat(rearZoomMapping.videoZoomFactor),
+            enableAutoConstituentSwitching: rearSelection.enablesAutoConstituentSwitching && camera.isVirtualDevice
         )
-        ProductCameraFoundationTelemetry.logFocus(
-            "CLOSE_FOCUS_OBSERVATION",
-            "lensPosition=\(ProductCameraFocusMath.formatLens(snapshot.lensPosition)) focusAdjusting=\(snapshot.isAdjustingFocus) focusMode=\(snapshot.focusMode) possibleNearLimit=\(possible)"
+        let constituent = ProductCameraRearDeviceTelemetry.constituentName(for: camera)
+        ProductCameraFoundationTelemetry.log(
+            "PRODUCTION_REAR_DEVICE_SELECTED",
+            [
+                "policy=\(rearSelection.policy.rawValue)",
+                "type=\(camera.deviceType.rawValue)",
+                "reason=\(rearSelection.reason)",
+                "virtual=\(camera.isVirtualDevice)",
+                "constituent=\(constituent)",
+                "autoSwitch=\(rearSelection.enablesAutoConstituentSwitching)",
+                "videoZoom=\(String(format: "%.2f", camera.videoZoomFactor))",
+                "displayZoom=\(String(format: "%.2f", ProductCameraRearDeviceTelemetry.displayZoomFactor(videoZoom: Double(camera.videoZoomFactor), mapping: rearZoomMapping)))"
+            ].joined(separator: " ")
         )
+        startConstituentObservation(for: camera)
+        publishRearDeviceSummary()
+    }
+
+    private func startConstituentObservation(for camera: AVCaptureDevice) {
+        stopConstituentObservation()
+        lastReportedConstituent = ProductCameraRearDeviceTelemetry.constituentName(for: camera)
+        guard camera.isVirtualDevice else { return }
+        constituentObservation = camera.observe(\.activePrimaryConstituent, options: [.old, .new]) { [weak self] device, _ in
+            guard let self else { return }
+            self.sessionQueue.async {
+                self.handleConstituentChange(device, reason: "kvo")
+            }
+        }
+    }
+
+    private func stopConstituentObservation() {
+        constituentObservation?.invalidate()
+        constituentObservation = nil
+    }
+
+    private func handleConstituentChange(_ camera: AVCaptureDevice, reason: String) {
+        let name = ProductCameraRearDeviceTelemetry.constituentName(for: camera)
+        guard name != lastReportedConstituent else { return }
+        let from = lastReportedConstituent
+        let snapshot = deviceAdapter.snapshot
+        ProductCameraFoundationTelemetry.log(
+            "CONSTITUENT_SWITCH",
+            [
+                "reason=\(reason)",
+                "from=\(from ?? "none")",
+                "to=\(name)",
+                "transition=\(ProductCameraRearDeviceTelemetry.constituentTransition(from: from, to: name))",
+                "videoZoom=\(String(format: "%.2f", camera.videoZoomFactor))",
+                "lensPosition=\(ProductCameraFocusMath.formatLens(snapshot.lensPosition))",
+                "constituentMinFocusDistanceMm=\(ProductCameraRearDeviceTelemetry.constituentMinFocusDistanceMm(for: camera))"
+            ].joined(separator: " ")
+        )
+        lastReportedConstituent = name
+        publishRearDeviceSummary()
+    }
+
+    private func publishRearDeviceSummary() {
+        let text = device.map { ProductCameraRearDeviceTelemetry.constituentName(for: $0) } ?? ""
+        let observer = self.observer
+        DispatchQueue.main.async {
+            observer?.captureServiceDidUpdateRearDeviceSummary(text)
+        }
     }
 
     private func installSubjectAreaObserver(for camera: AVCaptureDevice) {
@@ -1141,6 +1398,26 @@ final class ProductCaptureService: @unchecked Sendable {
         }
     }
 
+#if DEBUG
+    private func persistLabCaptureArtifacts(
+        stored: ProductEncodedPhoto,
+        diagnostics: ProductCameraCaptureDiagnostics?
+    ) {
+        do {
+            try ProductCameraFoundationStore.replaceLatest(with: stored.data)
+            if let diagnostics {
+                let records = try ProductCameraFocusPlaneStore.append(
+                    data: stored.data,
+                    diagnostics: diagnostics,
+                    photo: stored
+                )
+                publishFocusPlanes(records)
+            }
+        } catch {
+            ProductCameraFoundationTelemetry.log("STORE", "replace_failed=\(error.localizedDescription)")
+        }
+    }
+
     private func publishFocusPlanes(_ records: [ProductCameraFocusPlaneRecord]) {
         let items = records.map { record in
             ProductCameraFocusPlaneItem(
@@ -1154,6 +1431,37 @@ final class ProductCaptureService: @unchecked Sendable {
         DispatchQueue.main.async {
             observer?.captureServiceDidUpdateFocusPlanes(items)
         }
+    }
+#endif
+
+    private func cancelAdaptiveResearch(reason: String) {
+        let mapped: ProductCameraAdaptiveBracketCancelReason
+        switch reason {
+        case "close": mapped = .close
+        case "background": mapped = .background
+        case "interruption": mapped = .interruption
+        case "runtimeError": mapped = .runtimeError
+        case "serviceDeinit": mapped = .serviceDeinit
+        default: mapped = .superseded
+        }
+        bestSingleCoordinator.cancel(reason: mapped.rawValue)
+#if DEBUG
+        adaptiveCoordinator.cancel(reason: mapped.rawValue, retainWritten: false)
+#endif
+    }
+
+    private func resumeAdaptiveResearchIfNeeded() {
+        bestSingleCoordinator.resumeDeferredRestoreIfNeeded()
+#if DEBUG
+        adaptiveCoordinator.resumeDeferredRestoreIfNeeded()
+#endif
+    }
+
+    private func handleAdaptiveMemoryWarning() {
+        bestSingleCoordinator.handleMemoryWarning()
+#if DEBUG
+        adaptiveCoordinator.handleMemoryWarning()
+#endif
     }
 
     // MARK: - Notifications
@@ -1187,7 +1495,7 @@ final class ProductCaptureService: @unchecked Sendable {
                 )
             }
             self.apply(.interruptionBegan(reason))
-            self.adaptiveCoordinator.cancel(reason: ProductCameraAdaptiveBracketCancelReason.interruption.rawValue)
+            self.cancelAdaptiveResearch(reason: "interruption")
             self.notifyStatus("Interrupted — \(reason)")
             self.reconcileRunningState(reason: "interruption_begin")
         }
@@ -1208,7 +1516,7 @@ final class ProductCaptureService: @unchecked Sendable {
             }
             self.apply(.interruptionEnded)
             self.reconcileRunningState(reason: "interruption_end")
-            self.adaptiveCoordinator.resumeDeferredRestoreIfNeeded()
+            self.resumeAdaptiveResearchIfNeeded()
         }
     }
 
@@ -1225,7 +1533,7 @@ final class ProductCaptureService: @unchecked Sendable {
                 "RUNTIME_ERROR",
                 "code=\(code) domain=\(domain) description=\(description) debug=\(debug) state=\(self.lifecycle.state.rawValue) sessionRunning=\(self.captureSession.isRunning) appActive=\(self.runIntent.isAppActive)"
             )
-            self.adaptiveCoordinator.cancel(reason: ProductCameraAdaptiveBracketCancelReason.runtimeError.rawValue)
+            self.cancelAdaptiveResearch(reason: "runtimeError")
             if error?.code == .mediaServicesWereReset {
                 if self.lifecycle.closeRequested {
                     self.finishTeardownOnSessionQueue()
@@ -1253,7 +1561,7 @@ final class ProductCaptureService: @unchecked Sendable {
     @objc private func appWillResignActive() {
         sessionQueue.async { [weak self] in
             self?.cancelPendingFocusWork(reason: "background")
-            self?.adaptiveCoordinator.cancel(reason: ProductCameraAdaptiveBracketCancelReason.background.rawValue)
+            self?.cancelAdaptiveResearch(reason: "background")
             self?.publishControls()
             self?.setAppActive(false, reason: "will_resign_active")
         }
@@ -1267,7 +1575,7 @@ final class ProductCaptureService: @unchecked Sendable {
                 "state=\(self.lifecycle.state.rawValue) activeDelegates=\(self.activeCaptures.count)"
             )
             self.cancelPendingFocusWork(reason: "background")
-            self.adaptiveCoordinator.cancel(reason: ProductCameraAdaptiveBracketCancelReason.background.rawValue)
+            self.cancelAdaptiveResearch(reason: "background")
             self.publishControls()
             self.setAppActive(false, reason: "background")
         }
@@ -1296,7 +1604,7 @@ final class ProductCaptureService: @unchecked Sendable {
                 )
             }
             self.setAppActive(true, reason: "did_become_active")
-            self.adaptiveCoordinator.resumeDeferredRestoreIfNeeded()
+            self.resumeAdaptiveResearchIfNeeded()
             self.publishControls()
         }
     }
@@ -1316,7 +1624,7 @@ final class ProductCaptureService: @unchecked Sendable {
         ProductCameraFoundationTelemetry.log("MEMORY_WARNING")
         ProductCameraFoundationTelemetry.logMemory("MEMORY_WARNING")
         sessionQueue.async { [weak self] in
-            self?.adaptiveCoordinator.handleMemoryWarning()
+            self?.handleAdaptiveMemoryWarning()
         }
         let observer = self.observer
         DispatchQueue.main.async {
@@ -1538,7 +1846,14 @@ extension ProductCaptureService: ProductCameraAdaptiveBracketActing {
     }
 
     func requestPhoto(completion: @escaping (Result<ProductEncodedPhoto, ProductPhotoCaptureError>) -> Void) {
-        if adaptiveCoordinator.didComplete {
+        let productionActive = bestSingleCoordinator.isActive && !bestSingleCoordinator.didComplete
+#if DEBUG
+        let labActive = adaptiveCoordinator.isActive && !adaptiveCoordinator.didComplete
+        let allow = productionActive || labActive
+#else
+        let allow = productionActive
+#endif
+        guard allow else {
             completion(.failure(.processingFailed("adaptive_complete")))
             return
         }
@@ -1557,7 +1872,7 @@ extension ProductCaptureService: ProductCameraAdaptiveBracketActing {
         activeCaptures[capture.id] = capture
         ProductCameraFoundationTelemetry.log(
             "CAPTURE_BEGIN",
-            "id=\(capture.id.uuidString) activeDelegates=\(activeCaptures.count) mode=adaptive"
+            "id=\(capture.id.uuidString) activeDelegates=\(activeCaptures.count) mode=adaptiveBestSingle"
         )
         photoOutput.capturePhoto(with: settings, delegate: capture)
     }
@@ -1568,6 +1883,7 @@ extension ProductCaptureService: ProductCameraAdaptiveBracketActing {
     var isInterrupted: Bool { captureSession.isInterrupted || lifecycle.state == .interrupted }
 }
 
+#if DEBUG
 extension ProductCaptureService: ProductCameraAdaptiveBracketObserving {
     func adaptiveBracketDidUpdate(_ progress: ProductCameraAdaptiveBracketProgress) {
         focusSession.updateAdaptiveProgress(progress)

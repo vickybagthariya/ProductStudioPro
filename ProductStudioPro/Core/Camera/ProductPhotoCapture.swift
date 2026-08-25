@@ -1,4 +1,3 @@
-#if DEBUG
 import AVFoundation
 import Foundation
 
@@ -84,11 +83,13 @@ final class ProductPhotoCapture: NSObject, AVCapturePhotoCaptureDelegate {
             complete(.failure(.missingEncodedData))
             return
         }
+        let data = encoded
+        self.encoded = nil
         complete(
             .success(
                 ProductEncodedPhoto(
                     id: id,
-                    data: encoded,
+                    data: data,
                     pixelWidth: pixelWidth,
                     pixelHeight: pixelHeight,
                     processingElapsedMs: processingElapsedMs,
@@ -135,4 +136,3 @@ final class ProductPhotoCapture: NSObject, AVCapturePhotoCaptureDelegate {
         Int(((CFAbsoluteTimeGetCurrent() - startedAt) * 1000).rounded())
     }
 }
-#endif

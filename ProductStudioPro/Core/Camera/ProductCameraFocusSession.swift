@@ -1,4 +1,3 @@
-#if DEBUG
 import AVFoundation
 import CoreMedia
 import Foundation
@@ -664,6 +663,21 @@ final class ProductCameraDeviceAdapter: @unchecked Sendable {
         }
     }
 
+    @discardableResult
+    func applyRearDeviceOptics(zoomFactor: CGFloat, enableAutoConstituentSwitching: Bool) -> Bool {
+        mutate { device in
+            let minZoom = device.minAvailableVideoZoomFactor
+            let maxZoom = device.maxAvailableVideoZoomFactor
+            device.videoZoomFactor = min(max(zoomFactor, minZoom), maxZoom)
+            if enableAutoConstituentSwitching, device.isVirtualDevice {
+                device.setPrimaryConstituentDeviceSwitchingBehavior(
+                    .auto,
+                    restrictedSwitchingBehaviorConditions: []
+                )
+            }
+        }
+    }
+
     func resumeContinuous(resetPointToCenter: Bool, lockAEWB: Bool, keepManualFocus: Bool) -> Bool {
         mutate { device in
             if resetPointToCenter {
@@ -1314,4 +1328,3 @@ extension ProductCameraFocusSession {
         )
     }
 }
-#endif

@@ -1,4 +1,3 @@
-#if DEBUG
 import Foundation
 
 /// Queue-confined settle monitor. Never polls on the main thread.
@@ -158,4 +157,3 @@ final class ProductCameraSettleCoordinator: @unchecked Sendable {
         timer = nil
     }
 }
-#endif

@@ -331,6 +331,7 @@ enum PreviewPhotoMetadataBuilder {
             PreviewPhotoInfoSection(
                 title: "Image",
                 rows: primaryPixelRows(for: displayImage, exportQuality: exportJPEGQuality)
+                    + lineagePixelRows(for: product)
             )
         )
 
@@ -416,10 +417,17 @@ enum PreviewPhotoMetadataBuilder {
             result.append(imageSection(title: "Queue image", image: product.image, exportQuality: exportJPEGQuality))
         }
 
-        if !product.isOriginalEvicted,
-           !imagesMatchPixels(product.uncompressedOriginalImage, displayImage)
-            && !imagesMatchPixels(product.uncompressedOriginalImage, product.image),
-           let source = QueueImageResolver.uncompressedOriginal(for: product) {
+        if let sourceMasterSection = sourceMasterFileSection(product: product) {
+            result.append(sourceMasterSection)
+            if let processing = QueueImageResolver.uncompressedOriginal(for: product),
+               !imagesMatchPixels(processing, displayImage),
+               !imagesMatchPixels(processing, product.image) {
+                result.append(imageSection(title: "Processing original", image: processing, exportQuality: 1.0))
+            }
+        } else if !product.isOriginalEvicted,
+                  !imagesMatchPixels(product.uncompressedOriginalImage, displayImage)
+                    && !imagesMatchPixels(product.uncompressedOriginalImage, product.image),
+                  let source = QueueImageResolver.uncompressedOriginal(for: product) {
             result.append(imageSection(title: "Source original", image: source, exportQuality: 1.0))
         } else if product.isOriginalEvicted,
                   let source = QueueImageResolver.uncompressedOriginal(for: product),
@@ -506,8 +514,45 @@ enum PreviewPhotoMetadataBuilder {
         ]
     }
 
+    private static func lineagePixelRows(for product: CapturedProduct) -> [PreviewPhotoInfoRow] {
+        var rows: [PreviewPhotoInfoRow] = []
+        if let size = SessionDiskStore.sourceMasterPixelSize(for: product.id) {
+            rows.append(.init(title: "Source original", value: "\(Int(size.width)) × \(Int(size.height)) px"))
+        } else if let width = product.imagePipelineProfile?.sourceMasterPixelWidth,
+                  let height = product.imagePipelineProfile?.sourceMasterPixelHeight,
+                  width > 0, height > 0 {
+            rows.append(.init(title: "Source original", value: "\(width) × \(height) px"))
+        }
+        if let profile = product.imagePipelineProfile,
+           profile.processingOriginalPixelWidth > 0,
+           profile.processingOriginalPixelHeight > 0 {
+            rows.append(.init(
+                title: "Processing original",
+                value: "\(profile.processingOriginalPixelWidth) × \(profile.processingOriginalPixelHeight) px"
+            ))
+        }
+        return rows
+    }
+
+    /// Header-only — does not decode the 12MP source master.
+    private static func sourceMasterFileSection(product: CapturedProduct) -> PreviewPhotoInfoSection? {
+        guard let url = SessionDiskStore.sourceMasterFileURL(for: product.id) else { return nil }
+        var rows: [PreviewPhotoInfoRow] = [
+            .init(title: "File", value: url.lastPathComponent)
+        ]
+        rows.append(contentsOf: imageIOPropertyRows(url: url, prefix: "Source"))
+        return PreviewPhotoInfoSection(title: "Source original", rows: rows)
+    }
+
     private static func diskFileSection(productID: UUID) -> PreviewPhotoInfoSection? {
         var rows: [PreviewPhotoInfoRow] = []
+        if let source = SessionDiskStore.sourceMasterFileURL(for: productID),
+           let attrs = try? FileManager.default.attributesOfItem(atPath: source.path),
+           let size = attrs[.size] as? Int64 {
+            rows.append(.init(title: "Source master file", value: source.lastPathComponent))
+            rows.append(.init(title: "Source master bytes", value: byteCount(size)))
+            rows.append(contentsOf: imageIOPropertyRows(url: source, prefix: "Source master"))
+        }
         if let orig = SessionDiskStore.originalImageFileURL(for: productID),
            let attrs = try? FileManager.default.attributesOfItem(atPath: orig.path),
            let size = attrs[.size] as? Int64 {

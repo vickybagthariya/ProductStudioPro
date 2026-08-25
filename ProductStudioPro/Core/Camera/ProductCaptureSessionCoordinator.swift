@@ -1,4 +1,3 @@
-#if DEBUG
 import AVFoundation
 import Foundation
 
@@ -186,4 +185,3 @@ struct ProductCaptureCloseSequencer {
         }
     }
 }
-#endif
